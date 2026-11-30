@@ -14,7 +14,8 @@
  *   Fuori casa      -> codice, TOTAL, invio (OFF) - totale
  *   Disinserito     -> cifre del codice, OFF, attesa conferma, OFF
  * Il codice sta in un file a parte (default ~/.homebridge/securlan-codice,
- * permessi 600), letto a ogni comando, mai nel log.
+ * permessi 600) oppure nel campo "code" delle impostazioni; il file ha la
+ * precedenza. Letto a ogni comando, mai nel log.
  */
 
 const net = require('net');
@@ -437,7 +438,11 @@ class SecurLanPlatform {
   }
 
   _setup() {
-    const host = this.config.host || '192.168.1.110';
+    const host = String(this.config.host || '').trim();
+    if (!host) {
+      this.log.error('Indirizzo IP della centrale non impostato (host): il plugin non parte - Panel IP address (host) not set: plugin not started');
+      return;
+    }
     const uuid = this.api.hap.uuid.generate(`securlan:${host}`);
     let acc = this.cached.find((a) => a.UUID === uuid);
     if (!acc) {
@@ -459,6 +464,7 @@ class AlarmAccessory {
     this.C = Characteristic;
 
     this.codeFile = config.codeFile || path.join(api.user.storagePath(), 'securlan-codice');
+    this.configCode = config.code === undefined || config.code === null ? '' : String(config.code).trim();
     this.statusFile = config.statusFile || path.join(api.user.storagePath(), 'securlan-stato.json');
     this.host = host;
     this.logDisplay = !!config.logDisplay;
@@ -688,19 +694,37 @@ class AlarmAccessory {
   }
 
   _readCode() {
-    let st;
+    // 1) file del codice (consigliato: non finisce in config.json); 2) campo "code" delle impostazioni
+    let st = null;
     try {
       st = fs.statSync(this.codeFile);
     } catch (e) {
-      this.log.error(`File del codice non trovato (${this.codeFile}): inserimento e disinserimento impossibili`);
+      st = null;
+    }
+    let code;
+    if (st) {
+      if (st.mode & 0o077) {
+        this.log.warn(`Il file del codice ${this.codeFile} e' leggibile da altri utenti: chmod 600 consigliato`);
+      }
+      try {
+        code = fs.readFileSync(this.codeFile, 'utf8').trim();
+      } catch (e) {
+        this.log.error(`File del codice non leggibile (${this.codeFile}): ${e.code || e.message}`);
+        return null;
+      }
+      if (!/^\d{4,8}$/.test(code)) {
+        this.log.error(`Il file ${this.codeFile} non contiene un codice valido (solo cifre, da 4 a 8)`);
+        return null;
+      }
+      return code;
+    }
+    code = this.configCode;
+    if (!code) {
+      this.log.error(`Codice non impostato: scrivilo nelle impostazioni del plugin (Codice - Code) o nel file ${this.codeFile}. Inserimento e disinserimento impossibili`);
       return null;
     }
-    if (st.mode & 0o077) {
-      this.log.warn(`Il file del codice ${this.codeFile} e' leggibile da altri utenti: chmod 600 consigliato`);
-    }
-    const code = fs.readFileSync(this.codeFile, 'utf8').trim();
     if (!/^\d{4,8}$/.test(code)) {
-      this.log.error(`Il file ${this.codeFile} non contiene un codice valido (solo cifre, da 4 a 8)`);
+      this.log.error('Il codice nelle impostazioni non e\' valido (solo cifre, da 4 a 8)');
       return null;
     }
     return code;
