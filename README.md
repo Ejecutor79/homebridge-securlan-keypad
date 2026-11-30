@@ -4,7 +4,7 @@ Homebridge plugin that brings a **SecurLAN** alarm panel (Evoforce srl, formerly
 
 It talks to the panel's TCP module (port **2101**) using the same "virtual keypad" interface as the official **Secur-Keypad LE** app: the plugin behaves like a keypad, sends a "no key pressed" frame every 0.3 s (or a key press) and reads the display and LED bytes from each reply.
 
-> **Status: experimental.** Tested on one installation only (panel with PlugIn TCP module, managed with Secur-Keypad LE): state reading, arming Home/Night (partial P1), arming Away (total), disarming and the exit-time display all work there. Use at your own risk: this plugin can arm and disarm a real alarm system.
+> **Status: experimental.** Tested on one installation only (panel with PlugIn TCP module, managed with Secur-Keypad LE): state reading, arming Home/Night (partial P1), arming Away (total), disarming, the exit-time display, the mains/anomaly lights and reading the anomaly menu all work there. Use at your own risk: this plugin can arm and disarm a real alarm system.
 
 ## How it compares to other SecurLAN integrations
 
@@ -24,7 +24,16 @@ If your panel has the SmartHome board or a CWebForce account, those projects exp
 | Night | same as Home — shown as Night if requested as Night |
 | Away | code digits, **TOTAL**, **OFF** (enter) — total |
 | Off | code digits, **OFF**, wait for the confirmation prompt, **OFF** |
-| Alarm triggered | display "ALLARME ZONE" |
+| Alarm triggered | display "ALLARME ZONE" or an `A` on line 2 |
+
+Besides the *Security System*, the accessory exposes two **contact sensors** (closed = OK, open = problem), usable in Home automations and notifications:
+
+| Sensor | Source |
+|---|---|
+| **Anomalia** | keypad *Anomaly* light (triangle): on = zone, system or telephone anomaly, fast blink = tamper. Also sets *Status Fault* on the Security System. |
+| **Rete** | keypad *Mains* light: steady = mains OK, slow blink = panel running on battery. |
+
+When the anomaly light turns on, the plugin reads the details from the user menu (01 *Anomalie zone*, 02 *Anomalie sistema*) and logs them, e.g. `Anomalie allarme: SUPERVISIONE: Balcone Cucina (isolata)` or `SCADENZA: Scheda SIM`. It only does so while the keypad is idle (date/time on the display), never during a command from Home, always exits the menu, and repeats every `faultRecheckHours` while the light stays on. Disable with `readFaults: false`.
 
 - Arming follows the user manual: *"the arming keys TOTAL, P1, P2 and the disarm key OFF are always preceded by the access code"* (unless the installer enabled quick arming with a long key press). After P1/TOTAL the panel lists the partitions on line 2 and **OFF** confirms.
 - Switching directly between armed modes (e.g. Home → Away) is refused: disarm first. The plugin does not press P1/TOTAL blindly while the system is armed.
@@ -32,7 +41,7 @@ If your panel has the SmartHome board or a CWebForce account, those projects exp
 - If the panel does not confirm a command within `commandTimeoutSeconds` (default 90 s), Apple Home falls back to the real state.
 - When the connection drops, queued commands are discarded (a command must never run hours later on reconnect) and the accessory shows *No Response*.
 
-## The disarm code
+## The alarm code
 
 Apple Home has no field to type an alarm code, so the plugin must know it (it is typed both to arm and to disarm, like in the official app). The code is **not** stored in `config.json`: it lives in a separate file, read at each command and never written to the log (while digits are typed the panel display shows `******`).
 
@@ -75,28 +84,41 @@ The package is called `homebridge-securlan` (the platform name in the config is 
 | `host` | — | Panel TCP module IP address |
 | `port` | `2101` | Keypad TCP port |
 | `pollSeconds` | `0.3` | Polling interval (min 0.1) |
-| `codeFile` | `<storage>/securlan-codice` | File with the disarm code (digits only, 4–8) |
+| `codeFile` | `<storage>/securlan-codice` | File with the alarm code, used to arm and disarm (digits only, 4–8) |
 | `commandTimeoutSeconds` | `90` | How long to wait for the panel to confirm a command |
 | `logDisplay` | `false` | Log every display/LED change (useful to study unknown states) |
+| `readFaults` | `true` | Read the anomaly details from the user menu when the anomaly light turns on |
+| `faultRecheckHours` | `6` | Re-read interval while the anomaly light stays on |
+| `nameAnomalia` / `nameRete` | `Anomalia` / `Rete` | Names of the two contact sensors |
+| `statusFile` | `<storage>/securlan-stato.json` | State for other programs (status pages): arming state, mains, anomaly, faults. Never contains the code |
 
 ## Protocol notes
 
 What is known so far, for anyone who wants to extend the plugin:
 
-- **Keypad → panel**: 12-byte frames, `01 04 57 fa fa <key> e4 03 82 4c <checksum> 02`. The checksum has **not** been decoded, so only recorded frames are sent (digits 0–9, OFF, P1, TOTAL, idle). See `FRAME` in `index.js`.
+- **Keypad → panel**: 12-byte frames, `01 04 57 fa fa <key> e4 03 82 4c <checksum> 02`. The checksum has **not** been decoded, so only recorded frames are sent (digits 0–9, OFF, P1, TOTAL, idle, and the menu keys #, up, down, *). Inside the user menu the official app sends **different codes** for the same keys (e.g. P2 idle = `0a`, menu down = `1a`). See `FRAME` in `index.js`.
 - **Panel → keypad**: frames delimited by `0x01` … `0x02`, with escaping `03 xx` → `xx ^ 0x80`. After unescaping: 50 bytes, `f[1] = 0x84`.
-  - `f[5..36]`: the two 16-character display lines, with a custom charset (partial map in `CHARS`).
-  - `f[37..47]`: the keypad's individual indicator lights (`0x47` off, `0x51` on, other values = blinking). Which byte is which light varies, so **the state is read from the display, not from these bytes**.
+  - `f[5..36]`: the two 16-character display lines, with a custom charset (map in `CHARS`: digits, upper case, most lower case letters, `< > - / : . * ' →`; `0x12` is both `0` and `O`).
+  - `f[37..47]`: the keypad's indicator lights (`0x47` off, `0x51` on, `0x7b` slow blink, `0xd0` fast blink). Verified on one panel: `f[40]` = Mains, `f[41]` = Anomaly. Inside menus these bytes take other values, so they are only read while the display shows date and time. **The arming state is read from the display, not from these bytes.**
   - `f[48]`: checksum.
-- State from the display: line 1 containing "ALLARME" → alarm in progress; line 1 showing date and time → line 2 has one character per sector (`-` disarmed, digit = partial program P1/P2, `T` = total); any other text (exit/entry time "USCITA"/"ENTRATA", code entry, menus) keeps the previous state and is logged once with its raw bytes.
+- State from the display (user manual p. 10): line 1 containing "ALLARME" → alarm in progress; line 1 showing date and time → line 2 has one character per partition: `A` alarm, `T`/`t` total (forced), `1`/`2`/`P` partial 1/2/1+2, `-` disarmed, `Ø` (decoded `*`) or `?` not ready, `!` siren delay, `<`/`>` entry/exit time (state kept until it ends). Any other text (code entry, menus) keeps the previous state and is logged once with its raw bytes.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Tools for contributors
 
+- `tools/leggi_stato.py <panel-ip> [seconds]` — read only: prints every display/light change with the raw display bytes.
+- `tools/leggi_anomalie.py <panel-ip> [sistema|zone] [code-file]` — reads the anomaly lists from the user menu (read only) and exits.
+- `tools/esplora_caratteri.py <panel-ip> [events] [code-file]` — read only: scrolls the user menu names, the zone list and the event memory, and lists the display bytes not yet in the charset.
+- `tools/gestione_zona.py <panel-ip> "<zone name>" [prova|ESCLUSO|ISOLATO|ATTIVO] [code-file]` — changes one zone's state from menu 03 (reads the whole zone list first; does nothing if the name matches more than one zone). `prova` only shows the options.
 - `tools/prova_tasto.py <panel-ip> [P1|TOTAL|OFF] [seconds]` — holds one key for some seconds and prints every display/LED change (never sends digits).
 - `tools/cattura_app.py <panel-ip>` — a logging bridge: point the official app at the computer running it (port 2101) and it prints every key frame the app sends, plus the panel's display. Digits are printed only as "cifra". This is how new keys (P2, #, *, …) can be recorded.
-- `node test/simulazione.js` — runs the plugin against a fake panel (no Homebridge needed).
+- `node test/simulazione.js` — runs the plugin against a fake panel (no Homebridge needed): arming, disarming, alarm, connection loss.
+- `node test/menu_anomalie.js` — fake panel with lights and anomaly menu: mains/anomaly sensors and the automatic fault reading.
 
-Contributions are welcome, especially: decoding the checksum (to send any key), the full display charset, per-zone status, and confirmation that it works with other firmware versions.
+Contributions are welcome, especially: decoding the checksum (to send any key), per-zone status (open/closed) as HomeKit sensors, and confirmation that it works with other firmware versions.
 
 ## Credits
 
