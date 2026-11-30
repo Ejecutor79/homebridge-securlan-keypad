@@ -43,29 +43,27 @@ When the anomaly light turns on, the plugin reads the details from the user menu
 
 ## The alarm code
 
-Apple Home has no field to type an alarm code, so the plugin must know it (it is typed both to arm and to disarm, like in the official app). The code is **not** stored in `config.json`: it lives in a separate file, read at each command and never written to the log (while digits are typed the panel display shows `******`).
+Apple Home has no field to type an alarm code, so the plugin must know it (it is typed both to arm and to disarm, like in the official app). It is read at each command and never written to the log (while digits are typed the panel display shows `******`). There are two ways to give it:
+
+1. **Code field in the plugin settings** (*Codice - Code*): the simplest, no terminal needed. The code is stored in Homebridge's `config.json`.
+2. **Code file** (recommended if you prefer the code not to be in `config.json`): if the file exists, it takes precedence over the settings field.
 
 ```bash
 # on the Homebridge machine, as the Homebridge user
 ( umask 077; read -r -s -p "Code: " C; echo; printf '%s\n' "$C" > ~/.homebridge/securlan-codice; unset C )
 ```
 
-Default path: `securlan-codice` in the Homebridge storage folder (override with `codeFile`). The plugin warns if the file is readable by other users. The code is stored in clear text: protect the machine accordingly.
+Default path: `securlan-codice` in the Homebridge storage folder (override with `codeFile`). The plugin warns if the file is readable by other users. Either way the code is stored in clear text: protect the machine accordingly.
 
 ## Installation
 
-```bash
-npm install -g github:Ejecutor79/homebridge-securlan-keypad
-```
-
-If your Homebridge runs with `--strict-plugin-resolution` (official image / service install), install it in the Homebridge folder instead:
+Search **homebridge-securlan** in the Plugins page of the Homebridge UI, or:
 
 ```bash
-cd ~/.homebridge        # or /var/lib/homebridge
-npm install github:Ejecutor79/homebridge-securlan-keypad
+npm install -g homebridge-securlan
 ```
 
-The package is called `homebridge-securlan` (the platform name in the config is `SecurLan`). Running it on a **child bridge** is recommended.
+The platform name in the config is `SecurLan`. Running it on a **child bridge** is recommended. The plugin does not start until `host` is set.
 
 ## Configuration
 
@@ -81,10 +79,11 @@ The package is called `homebridge-securlan` (the platform name in the config is 
 | Option | Default | Notes |
 |---|---|---|
 | `name` | `Allarme` | Accessory name in Apple Home |
-| `host` | — | Panel TCP module IP address |
+| `host` | — (required) | Panel TCP module IP address |
 | `port` | `2101` | Keypad TCP port |
 | `pollSeconds` | `0.3` | Polling interval (min 0.1) |
-| `codeFile` | `<storage>/securlan-codice` | File with the alarm code, used to arm and disarm (digits only, 4–8) |
+| `code` | — | Alarm code to arm and disarm (digits only, 4–8). Optional if the code file exists |
+| `codeFile` | `<storage>/securlan-codice` | File with the alarm code; takes precedence over `code` |
 | `commandTimeoutSeconds` | `90` | How long to wait for the panel to confirm a command |
 | `logDisplay` | `false` | Log every display/LED change (useful to study unknown states) |
 | `readFaults` | `true` | Read the anomaly details from the user menu when the anomaly light turns on |
