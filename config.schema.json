@@ -2,71 +2,81 @@
   "pluginAlias": "SecurLan",
   "pluginType": "platform",
   "singular": true,
+  "headerDisplay": "Centrale SecurLAN tramite l'interfaccia tastiera TCP (porta 2101) - SecurLAN panel through the TCP keypad interface (port 2101).",
   "schema": {
     "type": "object",
     "properties": {
       "name": {
-        "title": "Nome in Casa",
+        "title": "Nome in Casa - Name in Home",
         "type": "string",
         "default": "Allarme",
         "required": true
       },
       "host": {
-        "title": "Indirizzo IP della centrale",
+        "title": "Indirizzo IP della centrale - Panel IP address",
         "type": "string",
-        "default": "192.168.1.110",
+        "placeholder": "192.168.1.110",
         "required": true
       },
       "port": {
-        "title": "Porta tastiera (TCP)",
+        "title": "Porta tastiera (TCP) - Keypad port (TCP)",
         "type": "integer",
         "default": 2101
       },
+      "code": {
+        "title": "Codice - Code",
+        "description": "Codice utente per inserire e disinserire (solo cifre, da 4 a 8). Facoltativo: se esiste il file del codice, si usa quello. Non viene mai scritto nel registro. - User code to arm and disarm (digits only, 4 to 8). Optional: if the code file exists, it is used instead. Never written to the log.",
+        "type": "string",
+        "pattern": "^[0-9]{4,8}$",
+        "x-schema-form": {
+          "type": "password"
+        }
+      },
+      "codeFile": {
+        "title": "File con il codice - Code file",
+        "description": "Vuoto = securlan-codice nella cartella di Homebridge. Il file ha la precedenza sul campo Codice. - Empty = securlan-codice in the Homebridge storage folder. The file takes precedence over the Code field.",
+        "type": "string"
+      },
       "pollSeconds": {
-        "title": "Intervallo di interrogazione (secondi)",
+        "title": "Intervallo di interrogazione (secondi) - Poll interval (seconds)",
         "type": "number",
         "default": 0.3,
         "minimum": 0.1
       },
-      "codeFile": {
-        "title": "File con il codice dell'allarme (inserimento e disinserimento)",
-        "description": "Vuoto = securlan-codice nella cartella di Homebridge (~/.homebridge). Il codice non va mai scritto qui.",
-        "type": "string"
-      },
       "commandTimeoutSeconds": {
-        "title": "Attesa conferma comando (secondi)",
+        "title": "Attesa conferma comando (secondi) - Command confirmation timeout (seconds)",
         "type": "integer",
         "default": 90
       },
       "logDisplay": {
-        "title": "Scrivi nel registro ogni cambio del display",
+        "title": "Scrivi nel registro ogni cambio del display - Log every display change",
         "type": "boolean",
         "default": false
       },
       "readFaults": {
-        "title": "Leggi il dettaglio delle anomalie dal menu della centrale",
+        "title": "Leggi il dettaglio delle anomalie dal menu della centrale - Read fault details from the panel menu",
         "type": "boolean",
         "default": true
       },
       "faultRecheckHours": {
-        "title": "Rileggi le anomalie ogni (ore), finché la spia resta accesa",
+        "title": "Rileggi le anomalie ogni (ore), finché la spia resta accesa - Re-read faults every (hours) while the light stays on",
         "type": "integer",
         "default": 6,
         "minimum": 1
       },
       "nameRete": {
-        "title": "Nome del sensore rete 220 V",
+        "title": "Nome del sensore rete 220 V - Mains sensor name",
         "type": "string",
         "default": "Rete"
       },
       "nameAnomalia": {
-        "title": "Nome del sensore anomalia",
+        "title": "Nome del sensore anomalia - Fault sensor name",
         "type": "string",
         "default": "Anomalia"
       },
       "statusFile": {
-        "title": "File di stato per altri programmi",
-        "description": "Vuoto = securlan-stato.json nella cartella di Homebridge.",
+        "title": "File di stato per altri programmi - Status file for other tools",
+        "description": "Vuoto = securlan-stato.json nella cartella di Homebridge. - Empty = securlan-stato.json in the Homebridge storage folder.",
         "type": "string"
       }
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2 — 2026-11-30
+- Optional **Code** field in the plugin settings, so the plugin can be set up entirely from the Homebridge UI. The code file, when present, still takes precedence (and keeps the code out of `config.json`). The code is never logged.
+- No default panel address: without `host` the plugin logs an error and does not start.
+- Settings form in Italian and English.
+- README: install from npm.
+
 ## 1.1.1 — 2026-11-30
 - The two contact sensors now have their own names in Apple Home (`ConfiguredName`): **Rete** and **Anomalia** (configurable with `nameRete` / `nameAnomalia`).
 - The plugin writes its state to `securlan-stato.json` in the Homebridge storage folder (arming state, mains, anomaly, fault list, time of the last reading) for other tools such as status pages. Written atomically, never contains the code.
