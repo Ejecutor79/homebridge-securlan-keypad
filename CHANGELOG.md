@@ -1,0 +1,16 @@
+# Changelog
+
+## 1.1.1 — 2026-11-30
+- The two contact sensors now have their own names in Apple Home (`ConfiguredName`): **Rete** and **Anomalia** (configurable with `nameRete` / `nameAnomalia`).
+- The plugin writes its state to `securlan-stato.json` in the Homebridge storage folder (arming state, mains, anomaly, fault list, time of the last reading) for other tools such as status pages. Written atomically, never contains the code.
+- `author` and repository links in `package.json`.
+
+## 1.1.0 — 2026-11-30
+- New contact sensors **Rete** (mains 220 V, from the keypad Mains light) and **Anomalia** (from the Anomaly light); *Status Fault* on the Security System when the anomaly light is on.
+- When the anomaly light turns on, the plugin reads the details from the user menu (01 *Anomalie zone*, 02 *Anomalie sistema*) and logs them, e.g. `SUPERVISIONE: Balcone Cucina (isolata)`. Only while the keypad is idle, never during a Home command, always exits the menu; repeated every `faultRecheckHours` (default 6) while the light stays on. Option `readFaults`.
+- Complete display charset (upper case, lower case, `< > . ' →`).
+- State from line 2 per the user manual: `A` = alarm, `t` = forced total, `P` = partial 1+2, `<`/`>` = entry/exit time, `Ø`/`?` = not ready.
+- New tools: `leggi_stato.py`, `leggi_anomalie.py`, `esplora_caratteri.py`, `gestione_zona.py` (refuses ambiguous zone names). New test `test/menu_anomalie.js`.
+
+## 1.0.2 — 2026-11-30
+- First public release: SecurLAN panel in Apple Home as a Security System via the TCP keypad interface (port 2101). Arming Home/Night (code, P1, OFF) and Away (code, TOTAL, OFF), disarming (code, OFF, OFF), state read from the display.

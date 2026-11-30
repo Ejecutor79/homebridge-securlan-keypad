@@ -29,7 +29,7 @@
         "minimum": 0.1
       },
       "codeFile": {
-        "title": "File con il codice di disinserimento",
+        "title": "File con il codice dell'allarme (inserimento e disinserimento)",
         "description": "Vuoto = securlan-codice nella cartella di Homebridge (~/.homebridge). Il codice non va mai scritto qui.",
         "type": "string"
       },
@@ -42,6 +42,32 @@
         "title": "Scrivi nel registro ogni cambio del display",
         "type": "boolean",
         "default": false
+      },
+      "readFaults": {
+        "title": "Leggi il dettaglio delle anomalie dal menu della centrale",
+        "type": "boolean",
+        "default": true
+      },
+      "faultRecheckHours": {
+        "title": "Rileggi le anomalie ogni (ore), finché la spia resta accesa",
+        "type": "integer",
+        "default": 6,
+        "minimum": 1
+      },
+      "nameRete": {
+        "title": "Nome del sensore rete 220 V",
+        "type": "string",
+        "default": "Rete"
+      },
+      "nameAnomalia": {
+        "title": "Nome del sensore anomalia",
+        "type": "string",
+        "default": "Anomalia"
+      },
+      "statusFile": {
+        "title": "File di stato per altri programmi",
+        "description": "Vuoto = securlan-stato.json nella cartella di Homebridge.",
+        "type": "string"
       }
     }
   }

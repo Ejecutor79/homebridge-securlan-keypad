@@ -1,16 +1,29 @@
 {
   "name": "homebridge-securlan",
   "displayName": "SecurLAN",
-  "version": "1.0.2",
+  "version": "1.1.1",
   "description": "Centrale SecurLAN (Evoforce) in Apple Casa tramite l'interfaccia tastiera TCP 2101 usata da Secur-Keypad LE",
+  "author": "Ejecutor79",
+  "homepage": "https://github.com/Ejecutor79/homebridge-securlan-keypad#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ejecutor79/homebridge-securlan-keypad.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Ejecutor79/homebridge-securlan-keypad/issues"
+  },
   "main": "index.js",
-  "private": true,
   "license": "MIT",
   "keywords": [
-    "homebridge-plugin"
+    "homebridge-plugin",
+    "homekit",
+    "securlan",
+    "evoforce",
+    "alarm",
+    "antifurto"
   ],
   "engines": {
-    "node": ">=18",
-    "homebridge": ">=1.6.0 || ^2.0.0"
+    "node": "^22 || ^24 || ^26",
+    "homebridge": ">=1.8.0 || ^2.0.0"
   }
 }
