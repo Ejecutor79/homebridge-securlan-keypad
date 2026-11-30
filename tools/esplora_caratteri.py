@@ -1,0 +1,190 @@
+"""Esplora i testi della centrale SecurLAN per completare la mappa dei caratteri (SOLO LETTURA).
+
+Uso:
+    python3 esplora_caratteri.py <ip-centrale> [eventi] [file-codice]      (eventi: default 40)
+
+Scorre: le voci del menu utente (senza entrarci), l'elenco zone del menu 03 (senza
+selezionarle), gli ultimi N eventi del menu 04 MEMORIA EVENTI. Non preme mai OFF su una
+zona o un evento. Alla fine elenca i byte sconosciuti con le righe in cui compaiono.
+"""
+import os
+import re
+import socket
+import sys
+import time
+
+if len(sys.argv) < 2:
+    raise SystemExit(__doc__)
+HOST, PORT = sys.argv[1], 2101
+EVENTI = int(sys.argv[2]) if len(sys.argv) > 2 else 40
+FILE_CODICE = os.path.expanduser(sys.argv[3] if len(sys.argv) > 3 else "~/.homebridge/securlan-codice")
+H = bytes.fromhex
+IDLE = H("010457fafafae403824cc302")
+CIFRE = {"0": ("af", "86"), "1": ("4c", "1d"), "2": ("80", "76"), "3": ("35", "41"), "4": ("e7", "09"),
+         "5": ("ac", "a3"), "6": ("8c", "da"), "7": ("7c", "5a"), "8": ("f4", "f3"), "9": ("a4", "f2")}
+OFF = H("010457fafa96e403824ceb02")
+PRG = H("010457fafa2ce403824c5302")
+SU = H("010457fafa8fe403824c1b02")
+GIU = H("010457fafa1ae403824cb302")
+ESC = H("010457fafa3ce403824c7002")
+CH = {0x23: " ", 0x12: "O", 0xb3: "1", 0x99: "2", 0xaf: "3", 0x5f: "4", 0x03: "5", 0x5c: "6",
+      0xce: "7", 0xe2: "8", 0xe8: "9", 0x13: ":", 0x17: "/", 0xd9: "-", 0x80: "*", 0x54: ".",
+      0x0d: "<", 0x89: ">", 0xae: "?", 0x7f: "→",
+      0x38: "A", 0x46: "B", 0xcb: "C", 0x9a: "D", 0x43: "E", 0xd8: "F", 0x77: "G", 0xb7: "H",
+      0x7e: "I", 0xc9: "K", 0x01: "L", 0x60: "M", 0xc8: "N", 0x1f: "P", 0xb4: "R", 0x34: "S",
+      0xf5: "T", 0xe3: "U", 0x81: "V", 0x53: "W", 0x32: "Z",
+      0xa2: "a", 0x74: "c", 0xe0: "d", 0xb2: "e", 0xfd: "g", 0xc6: "h", 0x8a: "i", 0x6e: "l",
+      0x11: "n", 0x18: "o", 0xde: "r", 0x76: "s", 0xdc: "t", 0x3f: "u", 0x70: "m", 0x36: "p", 0xbc: "x", 0x88: "'"}
+
+
+def cifra(d):
+    k, c = CIFRE[d]
+    return H("010457fafa%se403824c%s02" % (k, c))
+
+
+def unesc(f):
+    o, i = bytearray(), 0
+    while i < len(f):
+        if f[i] == 3 and i + 1 < len(f):
+            o.append(f[i + 1] ^ 0x80)
+            i += 2
+        else:
+            o.append(f[i])
+            i += 1
+    return bytes(o)
+
+
+buf = bytearray()
+
+
+def frame(s):
+    while True:
+        while b"\x02" in buf:
+            e = buf.index(b"\x02")
+            st = buf.rfind(b"\x01", 0, e)
+            raw = bytes(buf[st:e + 1]) if st != -1 else None
+            del buf[:e + 1]
+            if raw:
+                return raw
+        d = s.recv(512)
+        if not d:
+            raise SystemExit("la centrale ha chiuso la connessione")
+        buf.extend(d)
+
+
+ultimo = None
+
+
+def scambio(s, fr):
+    global ultimo
+    s.sendall(fr)
+    f = unesc(frame(s))
+    time.sleep(0.08)
+    if len(f) == 50:
+        row = "".join(CH.get(b, "?") for b in f[5:37])
+        ultimo = (row[:16], row[16:], f[5:37].hex(" "), f[37:48].hex(" "))
+    return ultimo
+
+
+def tasto(s, fr, attesa=1.0):
+    scambio(s, fr)
+    end = time.time() + attesa
+    while time.time() < end:
+        scambio(s, IDLE)
+        time.sleep(0.15)
+    return ultimo
+
+
+def mostra(passo, d):
+    print("%-26s [%s] [%s] | spie %s" % (passo, d[0], d[1], d[3]))
+    if "?" in d[0] + d[1]:
+        print("%-26s byte %s" % ("", d[2]))
+
+
+def a_riposo(d):
+    return bool(re.match(r"\s*[\dO]{1,2}/[\dO]{2}/[\dO]{2}", d[0]))
+
+
+def esci(s):
+    for _ in range(8):
+        d = ultimo
+        if a_riposo(d):
+            return True
+        if "ESCI" in d[1]:
+            mostra("OFF (conferma uscita)", tasto(s, OFF, 1.5))
+        else:
+            mostra("ESC", tasto(s, ESC))
+    return a_riposo(ultimo)
+
+
+
+sconosciuti = {}
+
+
+def registra(d):
+    testo = d[0] + "|" + d[1]
+    for i, h in enumerate(d[2].split()):
+        b = int(h, 16)
+        if b not in CH:
+            riga = (d[0] if i < 16 else d[1])
+            pos = i % 16
+            sconosciuti.setdefault(b, set()).add(riga[:pos] + "[?]" + riga[pos + 1:])
+
+
+def scorri(s, titolo, max_n, ms=0.8):
+    """Scorre con giu' finche' torna al primo elemento; stampa e registra ogni riga."""
+    print("--- %s" % titolo)
+    d = ultimo
+    primo, n = d[0] + d[1], 0
+    while n < max_n:
+        print("   [%s] [%s]" % (d[0], d[1]))
+        registra(d)
+        d = tasto(s, GIU, ms)
+        n += 1
+        if d[0] + d[1] == primo:
+            break
+
+
+with open(FILE_CODICE) as fh:
+    codice = fh.read().strip()
+if not codice.isdigit():
+    raise SystemExit("Il file del codice non contiene solo cifre")
+
+s = socket.create_connection((HOST, PORT), timeout=10)
+s.settimeout(5)
+entrato = False
+try:
+    d = tasto(s, IDLE, 1.0)
+    mostra("prima", d)
+    if not a_riposo(d):
+        raise SystemExit("La tastiera non mostra data e ora: non entro nel menu")
+    entrato = True
+    for c in codice:
+        scambio(s, cifra(c))
+    d = tasto(s, PRG, 1.5)
+    if not d[0].startswith("<O1>"):
+        raise SystemExit("Menu non aperto")
+    scorri(s, "voci del menu utente", 30)          # torna su <01>
+    for _ in range(2):
+        d = tasto(s, GIU)
+    if d[0].startswith("<O3>"):
+        tasto(s, OFF, 1.5)
+        scorri(s, "elenco zone (menu 03)", 250)
+        d = tasto(s, ESC)
+    if d[0].startswith("<O3>"):
+        d = tasto(s, GIU)
+    if d[0].startswith("<O4>"):
+        tasto(s, OFF, 1.5)
+        scorri(s, "memoria eventi (menu 04)", EVENTI)
+        tasto(s, ESC)
+finally:
+    if entrato:
+        ok = esci(s)
+        print("Uscito dal menu." if ok else
+              "ATTENZIONE: non sono sicuro di essere uscito dal menu - controlla la tastiera (premi * e poi OFF).")
+    s.close()
+
+print("--- byte sconosciuti (%d)" % len(sconosciuti))
+for b in sorted(sconosciuti):
+    esempi = sorted(sconosciuti[b])[:4]
+    print("  %02x : %s" % (b, "   ".join(esempi)))
