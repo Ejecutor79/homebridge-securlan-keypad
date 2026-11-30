@@ -47,7 +47,15 @@ const FRAME = {
   OFF:        hex('01 04 57 fa fa 96 e4 03 82 4c eb 02'),
   P1:         hex('01 04 57 fa fa 27 e4 03 82 4c 31 02'), // tasto P1 (parziale)
   TOTAL:      hex('01 04 57 fa fa ab e4 03 82 4c c6 02'), // tasto TOTAL (totale)
+  // tasti come li manda l'app dentro il menu utente (codici diversi da quelli fuori menu)
+  MENU_PRG:   hex('01 04 57 fa fa 2c e4 03 82 4c 53 02'), // '#' dopo il codice: apre il menu
+  MENU_SU:    hex('01 04 57 fa fa 8f e4 03 82 4c 1b 02'),
+  MENU_GIU:   hex('01 04 57 fa fa 1a e4 03 82 4c b3 02'),
+  MENU_ESC:   hex('01 04 57 fa fa 3c e4 03 82 4c 70 02'), // '*': indietro / "ESCI DAL MENU ?"
 };
+
+// Spie della tastiera nel frame di risposta: 0x47 spenta, 0x51 accesa, 0x7b lampeggio lento
+const LED_OFF = 0x47, LED_ON = 0x51;
 
 const WAIT = Symbol('WAIT');   // pausa in una sequenza: si continua a interrogare
 const WAIT_MS = 500;
@@ -58,10 +66,15 @@ const RECONNECT_MS = 5000;
 
 // Caratteri del display (byte -> carattere); 0x12 e' sia 0 sia O
 const CHARS = new Map([
-  [0x23, ' '], [0x12, 'O'], [0xb3, '1'], [0x99, '2'], [0xaf, '3'], [0x5f, '4'],
-  [0x03, '5'], [0x5c, '6'], [0xce, '7'], [0xe2, '8'], [0x13, ':'], [0x17, '/'],
-  [0xd9, '-'], [0x80, '*'], [0x54, '_'], [0x9a, 'D'], [0x7e, 'I'], [0x34, 'S'],
-  [0xc8, 'N'], [0x43, 'E'], [0xb4, 'R'], [0x60, 'M'], [0xf5, 'T'],
+  [0x23, ' '], [0x12, 'O'], [0xb3, '1'], [0x99, '2'], [0xaf, '3'], [0x5f, '4'], [0x03, '5'],
+  [0x5c, '6'], [0xce, '7'], [0xe2, '8'], [0xe8, '9'], [0x13, ':'], [0x17, '/'], [0xd9, '-'],
+  [0x80, '*'], [0x54, '.'], [0x0d, '<'], [0x89, '>'], [0xae, '?'], [0x7f, '→'],
+  [0x38, 'A'], [0x46, 'B'], [0xcb, 'C'], [0x9a, 'D'], [0x43, 'E'], [0xd8, 'F'], [0x77, 'G'],
+  [0xb7, 'H'], [0x7e, 'I'], [0xc9, 'K'], [0x01, 'L'], [0x60, 'M'], [0xc8, 'N'], [0x1f, 'P'],
+  [0xb4, 'R'], [0x34, 'S'], [0xf5, 'T'], [0xe3, 'U'], [0x81, 'V'], [0x53, 'W'], [0x32, 'Z'],
+  [0xa2, 'a'], [0x74, 'c'], [0xe0, 'd'], [0xb2, 'e'], [0xfd, 'g'], [0xc6, 'h'], [0x8a, 'i'],
+  [0x6e, 'l'], [0x70, 'm'], [0x11, 'n'], [0x18, 'o'], [0x36, 'p'], [0xde, 'r'], [0x76, 's'],
+  [0xdc, 't'], [0x3f, 'u'], [0xbc, 'x'], [0x88, "'"],
 ]);
 
 function unescape(f) {
@@ -80,21 +93,24 @@ function unescape(f) {
 const DATE_LINE = /^\s*[\dO]{1,2}\/[\dO]{2}\/[\dO]{2}/;   // "3O/11/26   17:22" (0 e O stesso byte)
 
 /**
- * Stato dal display, non dai LED: i byte 37-47 sono le singole spie della tastiera
- * (0x47 spenta, 0x51 accesa, altri valori = lampeggi) e cambiano da impianto a impianto.
+ * Stato dal display, non dai LED (le spie cambiano da impianto a impianto).
  *   riga 1 con "ALLARME"        -> allarme in corso
- *   riga 1 con data e ora       -> riga 2, un carattere per settore:
- *                                  T = totale, cifra = parziale (P1/P2), - o * = disinserito
- *   qualunque altra scritta     -> null (USCITA, ENTRATA, codice, menu: stato invariato)
+ *   riga 1 con data e ora       -> riga 2, un carattere per partizione (Manuale Utente pag. 10):
+ *        A = allarme   T/t = totale (t forzato)   1, 2, P = parziale 1, 2, 1+2
+ *        - = disinserita   * (Ø) o ? = non pronta (zone aperte)   ! = ritardo sirene
+ *        < > = tempo di ingresso / di uscita (stato invariato finche' non finisce)
+ *   qualunque altra scritta     -> null (codice, menu, ...: stato invariato)
  */
 function stateFromDisplay(line1, line2) {
-  if (line1.includes('RME')) return 'triggered';          // "ALLARME ZONE" (A, L, Z non mappate)
+  if (line1.includes('RME')) return 'triggered';          // "ALLARME ZONE"
   if (!DATE_LINE.test(line1)) return null;
   const sectors = [];
   for (let i = 0; i < 16; i += 2) sectors.push(line2[i]);
-  if (sectors.includes('T')) return 'armed_away';
-  if (sectors.some((c) => /\d/.test(c))) return 'armed_home';
-  if (sectors.every((c) => c === '-' || c === '*')) return 'disarmed';
+  if (sectors.includes('A')) return 'triggered';
+  if (sectors.includes('<') || sectors.includes('>')) return null;
+  if (sectors.some((c) => c === 'T' || c === 't')) return 'armed_away';
+  if (sectors.some((c) => c === 'P' || /\d/.test(c))) return 'armed_home';
+  if (sectors.every((c) => '-*?!'.includes(c))) return 'disarmed';
   return null;
 }
 
@@ -110,6 +126,9 @@ function parse(raw) {
     state: stateFromDisplay(line1, line2),
     line1,
     line2,
+    idle: DATE_LINE.test(line1),               // tastiera a riposo (data e ora): spie affidabili
+    ledRete: f[40],                            // spia Rete 220 V [verificato]
+    ledAnomalia: f[41],                        // spia Anomalia (triangolo)
     rowHex: f.subarray(5, 37).toString('hex').replace(/(..)(?!$)/g, '$1 '),
     leds: f.subarray(37, 49).toString('hex').replace(/(..)(?!$)/g, '$1 '),
   };
@@ -179,6 +198,10 @@ class Panel extends EventEmitter {
         this._setConnected(true);
         while (!this.stopped) {
           const seq = this.queue.shift() || [FRAME.IDLE];
+          if (typeof seq === 'function') {
+            await seq();
+            continue;
+          }
           for (const fr of seq) {
             if (fr === WAIT) {
               const end = Date.now() + WAIT_MS;
@@ -281,8 +304,112 @@ class Panel extends EventEmitter {
     this.sock.write(frame);
     const raw = await this._readFrame();
     const p = parse(raw);
-    if (p) this.emit('update', p);
+    if (p) {
+      this.last = p;
+      this.emit('update', p);
+    }
     await sleep(EXCHANGE_PAUSE_MS);
+    return p;
+  }
+
+  /** Interroga senza tasti per qualche istante e restituisce l'ultimo display. */
+  async _settle(ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      await this._exchange(FRAME.IDLE);
+      await sleep(150);
+    }
+    return this.last;
+  }
+
+  async _key(frame, ms = 1200) {
+    await this._exchange(frame);
+    return this._settle(ms);
+  }
+
+  // ------------------------------------------------------------------------
+  // Lettura delle anomalie dal menu utente (Manuale Utente, cap. 4, menu 1 e 2)
+  //   codice + #  -> "<01> ANOMALIE ZONE"   OFF -> elenco (giu' per scorrere)  * -> "<01>"
+  //   giu'        -> "<02> ANOMALIE SISTEMA" OFF -> elenco                     * -> "<02>"
+  //   * fino a "ESCI DAL MENU ?", OFF -> data e ora
+  // Solo lettura; parte solo se la tastiera e' a riposo; esce sempre dal menu.
+  // ------------------------------------------------------------------------
+
+  /** Accoda la lettura; risolve con { ok, voci: [testo...], motivo }. */
+  readAnomalies(code) {
+    return new Promise((resolve) => {
+      if (!this.connected) {
+        resolve({ ok: false, voci: [], motivo: 'centrale non collegata' });
+        return;
+      }
+      const timer = setTimeout(() => resolve({ ok: false, voci: [], motivo: 'lettura interrotta' }), 90000);
+      this.queue.push(async () => {
+        const r = await this._menuAnomalie(code);
+        clearTimeout(timer);
+        resolve(r);
+      });
+    });
+  }
+
+  async _menuAnomalie(code) {
+    this.busy = true;
+    try {
+      return await this._menuAnomalieInner(code);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async _menuAnomalieInner(code) {
+    let p = await this._settle(600);
+    if (!p || !p.idle) return { ok: false, voci: [], motivo: 'tastiera non a riposo' };
+    const voci = [];
+    let entrato = false;
+    try {
+      entrato = true;
+      for (const d of code) await this._exchange(FRAME[d]);
+      p = await this._key(FRAME.MENU_PRG, 1500);
+      if (!p.line1.startsWith('<O1>')) return { ok: false, voci, motivo: `menu non aperto (${p.line1.trim()})` };
+      voci.push(...(await this._elenco()));
+      if (!this.last.line1.startsWith('<O1>')) await this._key(FRAME.MENU_ESC);
+      p = await this._key(FRAME.MENU_GIU);
+      if (!p.line1.startsWith('<O2>')) return { ok: false, voci, motivo: `voce 02 non trovata (${p.line1.trim()})` };
+      voci.push(...(await this._elenco()));
+      return { ok: true, voci };
+    } finally {
+      if (entrato) await this._esciMenu();
+    }
+  }
+
+  /** Entra nella voce corrente (OFF) e legge le anomalie scorrendo con giu'. */
+  async _elenco() {
+    const menu = this.last.line1.slice(0, 4);
+    let p = await this._key(FRAME.OFF, 1500);
+    const voci = [];
+    if (p.line2.includes('NON') || p.line1.startsWith(menu)) return voci;
+    const visti = new Set();
+    for (let i = 0; i < 16; i++) {
+      // "<SUPERVISIONE>→I" + "Balcone Cucina" -> "SUPERVISIONE: Balcone Cucina (isolata)"
+      const m = p.line1.match(/^\s*<?([^>→]*)>?\s*(?:→(\S))?/);
+      const STATO_ZONA = { A: '', I: ' (isolata)', E: ' (esclusa)', T: ' (in test)' };
+      const testo = `${(m ? m[1] : p.line1).trim()}: ${p.line2.trim()}${m && m[2] ? (STATO_ZONA[m[2]] ?? ` (${m[2]})`) : ''}`;
+      if (/^<O\d>/.test(p.line1) || visti.has(testo)) break;
+      visti.add(testo);
+      voci.push(testo);
+      p = await this._key(FRAME.MENU_GIU);
+    }
+    return voci;
+  }
+
+  /** '*' fino a "ESCI DAL MENU ?", poi OFF; true se la tastiera torna a data e ora. */
+  async _esciMenu() {
+    for (let i = 0; i < 6; i++) {
+      const p = this.last;
+      if (p && p.idle) return true;
+      if (p && p.line2.includes('ESCI')) await this._key(FRAME.OFF, 1500);
+      else await this._key(FRAME.MENU_ESC);
+    }
+    return !!(this.last && this.last.idle);
   }
 }
 
@@ -332,6 +459,8 @@ class AlarmAccessory {
     this.C = Characteristic;
 
     this.codeFile = config.codeFile || path.join(api.user.storagePath(), 'securlan-codice');
+    this.statusFile = config.statusFile || path.join(api.user.storagePath(), 'securlan-stato.json');
+    this.host = host;
     this.logDisplay = !!config.logDisplay;
     this.commandTimeoutMs = (Number(config.commandTimeoutSeconds) || 90) * 1000;
 
@@ -342,6 +471,15 @@ class AlarmAccessory {
     this.cmdTimer = null;
     this.lastLine = null;
     this.unseenDisplays = new Set();
+
+    // spie (lette solo con la tastiera a riposo): null = non ancora lette
+    this.reteOk = null;
+    this.anomalia = null;
+    this.guasti = [];            // descrizioni lette dal menu
+    this.readFaults = config.readFaults !== false;
+    this.faultRecheckMs = (Number(config.faultRecheckHours) || 6) * 3600 * 1000;
+    this.faultTimer = null;
+    this.faultRetries = 0;
 
     accessory.getService(Service.AccessoryInformation)
       .setCharacteristic(Characteristic.Manufacturer, 'Evoforce')
@@ -357,7 +495,15 @@ class AlarmAccessory {
       .onGet(() => this._value(this.target))
       .onSet((v) => this._setTarget(v));
     this.svc.getCharacteristic(Characteristic.StatusFault)
-      .onGet(() => (this.panel.connected ? 0 : 1));
+      .onGet(() => this._fault());
+
+    // sensori separati (contatto: chiuso = tutto bene, aperto = problema)
+    this.svcAnomalia = this._contatto(accessory, 'anomalia', config.nameAnomalia || 'Anomalia');
+    this.svcRete = this._contatto(accessory, 'rete', config.nameRete || 'Rete');
+    this.svcAnomalia.getCharacteristic(Characteristic.ContactSensorState)
+      .onGet(() => this._value(this.anomalia === null ? null : (this.anomalia ? 1 : 0)));
+    this.svcRete.getCharacteristic(Characteristic.ContactSensorState)
+      .onGet(() => this._value(this.reteOk === null ? null : (this.reteOk ? 0 : 1)));
 
     this.panel = new Panel({
       host,
@@ -368,9 +514,120 @@ class AlarmAccessory {
     this.panel.on('connection', (ok, why) => {
       if (ok) this.log.info(`Collegato alla centrale ${host}`);
       else this.log.warn(`Centrale ${host} non raggiungibile: ${why || 'motivo sconosciuto'}`);
-      this.svc.updateCharacteristic(Characteristic.StatusFault, ok ? 0 : 1);
+      this.svc.updateCharacteristic(Characteristic.StatusFault, this._fault());
+      for (const sv of [this.svcAnomalia, this.svcRete]) sv.updateCharacteristic(Characteristic.StatusFault, ok ? 0 : 1);
+      this._saveStatus();
     });
     this.panel.start();
+  }
+
+  /** Stato per altri programmi (es. pagina di stato): scritto solo quando cambia qualcosa. */
+  _saveStatus() {
+    const NOMI = ['parziale', 'totale', 'notte', 'disinserito', 'allarme'];
+    const st = {
+      aggiornato: new Date().toISOString(),
+      centrale: this.host,
+      collegata: this.panel ? this.panel.connected : false,
+      stato: this.current === null ? null : NOMI[this.current],
+      rete: this.reteOk,
+      anomalia: this.anomalia,
+      guasti: this.guasti,
+      guastiLetti: this.guastiLetti || null,
+    };
+    const json = JSON.stringify(st, null, 2);
+    if (json.replace(/"aggiornato": "[^"]*",/, '') === this._lastStatus) return;
+    this._lastStatus = json.replace(/"aggiornato": "[^"]*",/, '');
+    try {   // scrittura atomica: chi legge non trova mai un file a meta'
+      fs.writeFileSync(this.statusFile + '.tmp', json + '\n');
+      fs.renameSync(this.statusFile + '.tmp', this.statusFile);
+    } catch (e) {
+      this.log.debug(`Stato non scritto su ${this.statusFile}: ${e.message}`);
+    }
+  }
+
+  _contatto(accessory, subtype, name) {
+    const { Service, Characteristic } = this.api.hap;
+    const sv = accessory.getServiceById(Service.ContactSensor, subtype)
+      || accessory.addService(Service.ContactSensor, name, subtype);
+    sv.setCharacteristic(Characteristic.Name, name);
+    // Casa (iOS 16+) mostra ConfiguredName; senza, tutti i servizi prendono il nome dell'accessorio
+    if (Characteristic.ConfiguredName) {
+      if (!sv.testCharacteristic(Characteristic.ConfiguredName)) sv.addOptionalCharacteristic(Characteristic.ConfiguredName);
+      sv.setCharacteristic(Characteristic.ConfiguredName, name);
+    }
+    return sv;
+  }
+
+  _fault() {
+    return !this.panel.connected || this.anomalia ? 1 : 0;
+  }
+
+  /** Spie Rete e Anomalia, solo con la tastiera a riposo (nei menu le spie hanno altri valori). */
+  _onLeds(p) {
+    if (!p.idle) return;
+    const reteOk = p.ledRete === LED_ON;               // 0x7b = lampeggio lento = manca la 220 V
+    const anomalia = p.ledAnomalia !== LED_OFF;        // accesa o lampeggiante (manomissione)
+    if (reteOk !== this.reteOk) {
+      if (this.reteOk !== null || !reteOk) {
+        this.log[reteOk ? 'info' : 'warn'](`Rete 220 V allarme: ${reteOk ? 'presente' : 'ASSENTE (centrale a batteria)'} (spia ${p.ledRete.toString(16)})`);
+      }
+      this.reteOk = reteOk;
+      this.svcRete.updateCharacteristic(this.C.ContactSensorState, reteOk ? 0 : 1);
+      this._saveStatus();
+    }
+    if (anomalia !== this.anomalia) {
+      const prima = this.anomalia;
+      this.anomalia = anomalia;
+      this.svcAnomalia.updateCharacteristic(this.C.ContactSensorState, anomalia ? 1 : 0);
+      this.svc.updateCharacteristic(this.C.StatusFault, this._fault());
+      if (anomalia) {
+        this.log.warn(`Spia anomalia accesa${p.ledAnomalia === 0xd0 ? ' (lampeggio veloce: manomissione)' : ''}: leggo il dettaglio dal menu`);
+        this._scheduleFaultRead(prima === null ? 15000 : 5000);
+      } else {
+        if (prima !== null) this.log.info('Spia anomalia spenta: anomalie rientrate');
+        this.guasti = [];
+        this.guastiLetti = null;
+        if (this.faultTimer) clearTimeout(this.faultTimer);
+        this.faultTimer = null;
+      }
+      this._saveStatus();
+    }
+  }
+
+  _scheduleFaultRead(ms) {
+    if (!this.readFaults) return;
+    if (this.faultTimer) clearTimeout(this.faultTimer);
+    this.faultTimer = setTimeout(() => {
+      this._readFaults().catch((e) => {   // nessun errore non gestito: si registra e si riprova
+        this.log.error(`Lettura anomalie: ${e && e.message}`);
+        this._scheduleFaultRead(30 * 60000);
+      });
+    }, ms);
+  }
+
+  async _readFaults() {
+    this.faultTimer = null;
+    if (!this.anomalia || !this.panel.connected) return;
+    // non durante un comando da Casa
+    if (this.cmdTimer || this.panel.queue.length) {
+      this._scheduleFaultRead(60000);
+      return;
+    }
+    const code = this._readCode();
+    if (!code) return;
+    const r = await this.panel.readAnomalies(code);
+    if (r.ok) {
+      this.faultRetries = 0;
+      this.guasti = r.voci;
+      this.guastiLetti = new Date().toISOString();
+      this._saveStatus();
+      this.log.warn(`Anomalie allarme: ${r.voci.length ? r.voci.join(' | ') : 'nessuna nei menu 01/02 (forse telefonica)'}`);
+      this._scheduleFaultRead(this.faultRecheckMs);
+    } else {
+      this.faultRetries += 1;
+      this.log.info(`Lettura anomalie non riuscita (${r.motivo}): riprovo tra ${this.faultRetries < 5 ? 2 : 30} minuti`);
+      this._scheduleFaultRead((this.faultRetries < 5 ? 2 : 30) * 60000);
+    }
   }
 
   _fail() {
@@ -383,6 +640,7 @@ class AlarmAccessory {
   }
 
   _onUpdate(p) {
+    this._onLeds(p);
     const line = `${p.line1.trim()} | ${p.line2.trim()}`;
     if (this.logDisplay && line + p.leds !== this.lastLine) {
       this.log.info(`Display: ${line} | LED ${p.leds}`);
@@ -390,6 +648,7 @@ class AlarmAccessory {
     this.lastLine = line + p.leds;
 
     if (p.state === null) {
+      if (this.panel.busy) return;   // lettura anomalie in corso: schermate del menu attese
       // scritta non interpretata (USCITA, ENTRATA, menu...): stato invariato, registrata una volta
       // con i byte, per completare la mappa dei caratteri
       const key = p.line1.replace(/[\dO]/g, '#');
@@ -415,6 +674,7 @@ class AlarmAccessory {
     this.current = cur;
     this.svc.updateCharacteristic(this.C.SecuritySystemCurrentState, cur);
     if (cur !== 4) this._setTargetFromCurrent();
+    this._saveStatus();
   }
 
   _setTargetFromCurrent() {
@@ -514,3 +774,4 @@ class AlarmAccessory {
 module.exports.Panel = Panel;
 module.exports.parse = parse;
 module.exports.FRAME = FRAME;
+module.exports.CHARS = CHARS;
