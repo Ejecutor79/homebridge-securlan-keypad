@@ -1,0 +1,16 @@
+{
+  "name": "homebridge-securlan",
+  "displayName": "SecurLAN",
+  "version": "1.0.2",
+  "description": "Centrale SecurLAN (Evoforce) in Apple Casa tramite l'interfaccia tastiera TCP 2101 usata da Secur-Keypad LE",
+  "main": "index.js",
+  "private": true,
+  "license": "MIT",
+  "keywords": [
+    "homebridge-plugin"
+  ],
+  "engines": {
+    "node": ">=18",
+    "homebridge": ">=1.6.0 || ^2.0.0"
+  }
+}

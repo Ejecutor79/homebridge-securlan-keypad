@@ -1,0 +1,48 @@
+{
+  "pluginAlias": "SecurLan",
+  "pluginType": "platform",
+  "singular": true,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Nome in Casa",
+        "type": "string",
+        "default": "Allarme",
+        "required": true
+      },
+      "host": {
+        "title": "Indirizzo IP della centrale",
+        "type": "string",
+        "default": "192.168.1.110",
+        "required": true
+      },
+      "port": {
+        "title": "Porta tastiera (TCP)",
+        "type": "integer",
+        "default": 2101
+      },
+      "pollSeconds": {
+        "title": "Intervallo di interrogazione (secondi)",
+        "type": "number",
+        "default": 0.3,
+        "minimum": 0.1
+      },
+      "codeFile": {
+        "title": "File con il codice di disinserimento",
+        "description": "Vuoto = securlan-codice nella cartella di Homebridge (~/.homebridge). Il codice non va mai scritto qui.",
+        "type": "string"
+      },
+      "commandTimeoutSeconds": {
+        "title": "Attesa conferma comando (secondi)",
+        "type": "integer",
+        "default": 90
+      },
+      "logDisplay": {
+        "title": "Scrivi nel registro ogni cambio del display",
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}
