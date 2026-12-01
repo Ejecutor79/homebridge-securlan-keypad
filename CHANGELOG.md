@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.4 — 2026-12-01
+- The status file is always written inside the Homebridge storage folder: a relative `statusFile` is resolved there (not in the current working directory), and a path outside it is ignored with a warning. A relative `codeFile` is also resolved inside the storage folder.
+
 ## 1.1.3 — 2026-12-01
 - **Complete display charset**: added `J Q X Y b f j k q v w y z` and `# ! , @ & + = [ ] ( ) _`, in the plugin and in all tools (mapped by typing them into a user code description, menu 06).
 - `config.schema.json`: required fields (`name`, `host`) listed in a `required` array at object level, as JSON Schema requires.

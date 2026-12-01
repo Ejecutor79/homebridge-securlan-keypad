@@ -83,13 +83,13 @@ The platform name in the config is `SecurLan`. Running it on a **child bridge** 
 | `port` | `2101` | Keypad TCP port |
 | `pollSeconds` | `0.3` | Polling interval (min 0.1) |
 | `code` | — | Alarm code to arm and disarm (digits only, 4–8). Optional if the code file exists |
-| `codeFile` | `<storage>/securlan-codice` | File with the alarm code; takes precedence over `code` |
+| `codeFile` | `<storage>/securlan-codice` | File with the alarm code (a relative path is taken inside the storage folder); takes precedence over `code` |
 | `commandTimeoutSeconds` | `90` | How long to wait for the panel to confirm a command |
 | `logDisplay` | `false` | Log every display/LED change (useful to study unknown states) |
 | `readFaults` | `true` | Read the anomaly details from the user menu when the anomaly light turns on |
 | `faultRecheckHours` | `6` | Re-read interval while the anomaly light stays on |
 | `nameAnomalia` / `nameRete` | `Anomalia` / `Rete` | Names of the two contact sensors |
-| `statusFile` | `<storage>/securlan-stato.json` | State for other programs (status pages): arming state, mains, anomaly, faults. Never contains the code |
+| `statusFile` | `<storage>/securlan-stato.json` | State for other programs (status pages): arming state, mains, anomaly, faults. Always written inside the storage folder; never contains the code |
 
 ## Protocol notes
 
