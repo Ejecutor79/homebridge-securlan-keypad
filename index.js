@@ -469,9 +469,15 @@ class AlarmAccessory {
     const { Service, Characteristic } = api.hap;
     this.C = Characteristic;
 
-    this.codeFile = config.codeFile || path.join(api.user.storagePath(), 'securlan-codice');
+    // percorsi relativi = dentro la cartella di Homebridge; il file di stato non esce mai da li'
+    const storage = path.resolve(api.user.storagePath());
+    this.codeFile = path.resolve(storage, String(config.codeFile || 'securlan-codice'));
     this.configCode = config.code === undefined || config.code === null ? '' : String(config.code).trim();
-    this.statusFile = config.statusFile || path.join(api.user.storagePath(), 'securlan-stato.json');
+    this.statusFile = path.resolve(storage, String(config.statusFile || 'securlan-stato.json'));
+    if (path.relative(storage, this.statusFile).startsWith('..') || path.isAbsolute(path.relative(storage, this.statusFile))) {
+      log.warn(`File di stato fuori dalla cartella di Homebridge (${config.statusFile}): uso securlan-stato.json - Status file outside the Homebridge storage folder: using the default`);
+      this.statusFile = path.join(storage, 'securlan-stato.json');
+    }
     this.host = host;
     this.logDisplay = !!config.logDisplay;
     this.commandTimeoutMs = (Number(config.commandTimeoutSeconds) || 90) * 1000;
