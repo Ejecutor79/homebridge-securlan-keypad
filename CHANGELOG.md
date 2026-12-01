@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3 — 2026-12-01
+- `config.schema.json`: required fields (`name`, `host`) listed in a `required` array at object level, as JSON Schema requires.
+- `package.json`: keyword `supports-hap` (the plugin exposes its accessories over HAP).
+
 ## 1.1.2 — 2026-11-30
 - Optional **Code** field in the plugin settings, so the plugin can be set up entirely from the Homebridge UI. The code file, when present, still takes precedence (and keeps the code out of `config.json`). The code is never logged.
 - No default panel address: without `host` the plugin logs an error and does not start.

@@ -5,18 +5,20 @@
   "headerDisplay": "Centrale SecurLAN tramite l'interfaccia tastiera TCP (porta 2101) - SecurLAN panel through the TCP keypad interface (port 2101).",
   "schema": {
     "type": "object",
+    "required": [
+      "name",
+      "host"
+    ],
     "properties": {
       "name": {
         "title": "Nome in Casa - Name in Home",
         "type": "string",
-        "default": "Allarme",
-        "required": true
+        "default": "Allarme"
       },
       "host": {
         "title": "Indirizzo IP della centrale - Panel IP address",
         "type": "string",
-        "placeholder": "192.168.1.110",
-        "required": true
+        "placeholder": "192.168.1.110"
       },
       "port": {
         "title": "Porta tastiera (TCP) - Keypad port (TCP)",
