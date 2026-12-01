@@ -1,7 +1,10 @@
 """Esplora i testi della centrale SecurLAN per completare la mappa dei caratteri (SOLO LETTURA).
 
 Uso:
-    python3 esplora_caratteri.py <ip-centrale> [eventi] [file-codice]      (eventi: default 40)
+    python3 esplora_caratteri.py <ip-centrale> [eventi|codici] [file-codice]   (eventi: default 40)
+
+  codici: legge solo le descrizioni dei codici utente (menu 06 CODICI), per mappare i
+          caratteri scritti apposta in una descrizione (Manuale Utente pag. 34 e 62).
 
 Scorre: le voci del menu utente (senza entrarci), l'elenco zone del menu 03 (senza
 selezionarle), gli ultimi N eventi del menu 04 MEMORIA EVENTI. Non preme mai OFF su una
@@ -16,7 +19,8 @@ import time
 if len(sys.argv) < 2:
     raise SystemExit(__doc__)
 HOST, PORT = sys.argv[1], 2101
-EVENTI = int(sys.argv[2]) if len(sys.argv) > 2 else 40
+SOLO_CODICI = len(sys.argv) > 2 and sys.argv[2].lower() == "codici"
+EVENTI = int(sys.argv[2]) if len(sys.argv) > 2 and not SOLO_CODICI else 40
 FILE_CODICE = os.path.expanduser(sys.argv[3] if len(sys.argv) > 3 else "~/.homebridge/securlan-codice")
 H = bytes.fromhex
 IDLE = H("010457fafafae403824cc302")
@@ -164,19 +168,28 @@ try:
     d = tasto(s, PRG, 1.5)
     if not d[0].startswith("<O1>"):
         raise SystemExit("Menu non aperto")
-    scorri(s, "voci del menu utente", 30)          # torna su <01>
-    for _ in range(2):
-        d = tasto(s, GIU)
-    if d[0].startswith("<O3>"):
-        tasto(s, OFF, 1.5)
-        scorri(s, "elenco zone (menu 03)", 250)
-        d = tasto(s, ESC)
-    if d[0].startswith("<O3>"):
-        d = tasto(s, GIU)
-    if d[0].startswith("<O4>"):
-        tasto(s, OFF, 1.5)
-        scorri(s, "memoria eventi (menu 04)", EVENTI)
+    if SOLO_CODICI:
+        for _ in range(5):
+            d = tasto(s, GIU)
+        if not d[0].startswith("<O6>"):
+            raise SystemExit("Attesa la voce 06 CODICI, trovata [%s]" % d[0])
+        tasto(s, OFF, 1.5)                          # elenco codici: si scorre soltanto, mai OFF su un codice
+        scorri(s, "descrizioni dei codici (menu 06)", 260)
         tasto(s, ESC)
+    else:
+        scorri(s, "voci del menu utente", 30)          # torna su <01>
+        for _ in range(2):
+            d = tasto(s, GIU)
+        if d[0].startswith("<O3>"):
+            tasto(s, OFF, 1.5)
+            scorri(s, "elenco zone (menu 03)", 250)
+            d = tasto(s, ESC)
+        if d[0].startswith("<O3>"):
+            d = tasto(s, GIU)
+        if d[0].startswith("<O4>"):
+            tasto(s, OFF, 1.5)
+            scorri(s, "memoria eventi (menu 04)", EVENTI)
+            tasto(s, ESC)
 finally:
     if entrato:
         ok = esci(s)
