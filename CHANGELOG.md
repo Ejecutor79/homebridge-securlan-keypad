@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.1.3 — 2026-12-01
+- **Complete display charset**: added `J Q X Y b f j k q v w y z` and `# ! , @ & + = [ ] ( ) _`, in the plugin and in all tools (mapped by typing them into a user code description, menu 06).
 - `config.schema.json`: required fields (`name`, `host`) listed in a `required` array at object level, as JSON Schema requires.
 - `package.json`: keyword `supports-hap` (the plugin exposes its accessories over HAP).
 - `tools/esplora_caratteri.py codici`: read-only scan of the user code descriptions (menu 06), to map the remaining display characters.

@@ -97,7 +97,7 @@ What is known so far, for anyone who wants to extend the plugin:
 
 - **Keypad → panel**: 12-byte frames, `01 04 57 fa fa <key> e4 03 82 4c <checksum> 02`. The checksum has **not** been decoded, so only recorded frames are sent (digits 0–9, OFF, P1, TOTAL, idle, and the menu keys #, up, down, *). Inside the user menu the official app sends **different codes** for the same keys (e.g. P2 idle = `0a`, menu down = `1a`). See `FRAME` in `index.js`.
 - **Panel → keypad**: frames delimited by `0x01` … `0x02`, with escaping `03 xx` → `xx ^ 0x80`. After unescaping: 50 bytes, `f[1] = 0x84`.
-  - `f[5..36]`: the two 16-character display lines, with a custom charset (map in `CHARS`: digits, upper case, most lower case letters, `< > - / : . * ' →`; `0x12` is both `0` and `O`).
+  - `f[5..36]`: the two 16-character display lines, with a custom charset (map in `CHARS`: the whole alphabet in upper and lower case, digits and `< > - / : . * ' → # ! , @ & + = [ ] ( ) ?`; `0x12` is both `0` and `O`; in the description editor a blank is `0x72`, shown as `_`). The last letters and symbols were mapped by typing them into a user code description (menu 06, F2) and reading the display.
   - `f[37..47]`: the keypad's indicator lights (`0x47` off, `0x51` on, `0x7b` slow blink, `0xd0` fast blink). Verified on one panel: `f[40]` = Mains, `f[41]` = Anomaly. Inside menus these bytes take other values, so they are only read while the display shows date and time. **The arming state is read from the display, not from these bytes.**
   - `f[48]`: checksum.
 - State from the display (user manual p. 10): line 1 containing "ALLARME" → alarm in progress; line 1 showing date and time → line 2 has one character per partition: `A` alarm, `T`/`t` total (forced), `1`/`2`/`P` partial 1/2/1+2, `-` disarmed, `Ø` (decoded `*`) or `?` not ready, `!` siren delay, `<`/`>` entry/exit time (state kept until it ends). Any other text (code entry, menus) keeps the previous state and is logged once with its raw bytes.
@@ -110,7 +110,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 - `tools/leggi_stato.py <panel-ip> [seconds]` — read only: prints every display/light change with the raw display bytes.
 - `tools/leggi_anomalie.py <panel-ip> [sistema|zone] [code-file]` — reads the anomaly lists from the user menu (read only) and exits.
-- `tools/esplora_caratteri.py <panel-ip> [events] [code-file]` — read only: scrolls the user menu names, the zone list and the event memory, and lists the display bytes not yet in the charset.
+- `tools/esplora_caratteri.py <panel-ip> [events|codici] [code-file]` — read only: scrolls the user menu names, the zone list and the event memory (or, with `codici`, the user code descriptions of menu 06), and lists the display bytes not yet in the charset.
 - `tools/gestione_zona.py <panel-ip> "<zone name>" [prova|ESCLUSO|ISOLATO|ATTIVO] [code-file]` — changes one zone's state from menu 03 (reads the whole zone list first; does nothing if the name matches more than one zone). `prova` only shows the options.
 - `tools/prova_tasto.py <panel-ip> [P1|TOTAL|OFF] [seconds]` — holds one key for some seconds and prints every display/LED change (never sends digits).
 - `tools/cattura_app.py <panel-ip>` — a logging bridge: point the official app at the computer running it (port 2101) and it prints every key frame the app sends, plus the panel's display. Digits are printed only as "cifra". This is how new keys (P2, #, *, …) can be recorded.
