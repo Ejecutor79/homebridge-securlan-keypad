@@ -36,7 +36,7 @@
       },
       "codeFile": {
         "title": "File con il codice - Code file",
-        "description": "Vuoto = securlan-codice nella cartella di Homebridge. Il file ha la precedenza sul campo Codice. - Empty = securlan-codice in the Homebridge storage folder. The file takes precedence over the Code field.",
+        "description": "Vuoto = securlan-codice. Un nome o percorso relativo si intende nella cartella di Homebridge. Il file ha la precedenza sul campo Codice. - Empty = securlan-codice. A relative name or path is taken inside the Homebridge storage folder. The file takes precedence over the Code field.",
         "type": "string"
       },
       "pollSeconds": {
@@ -77,8 +77,8 @@
         "default": "Anomalia"
       },
       "statusFile": {
-        "title": "File di stato per altri programmi - Status file for other tools",
-        "description": "Vuoto = securlan-stato.json nella cartella di Homebridge. - Empty = securlan-stato.json in the Homebridge storage folder.",
+        "title": "Nome del file di stato per altri programmi - Status file name for other tools",
+        "description": "Vuoto = securlan-stato.json. Sempre nella cartella di Homebridge. - Empty = securlan-stato.json. Always inside the Homebridge storage folder.",
         "type": "string"
       }
     }
