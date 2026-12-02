@@ -65,7 +65,7 @@ class HapStatusError extends Error { constructor(s) { super('HAP ' + s); } }
 const handlers = {};
 const svc = new Svc();
 const info = new Svc();
-const acc = { UUID: 'x', displayName: 'Allarme', getService: (S) => (S === 'Info' ? info : null), getServiceById: () => null, addService: (S, n, sub) => (sub ? new Svc() : svc) };
+const acc = { UUID: 'x', displayName: 'Allarme', getService: (S) => (S === 'Info' ? info : null), getServiceById: () => null, removeService() {}, addService: (S, n, sub) => (sub ? new Svc() : svc) };
 const logs = [];
 const log = { info: (m) => logs.push('I ' + m), warn: (m) => logs.push('W ' + m), error: (m) => logs.push('E ' + m), debug: () => {} };
 let Platform;
@@ -74,8 +74,8 @@ const api = {
   on: (ev, f) => { handlers[ev] = f; },
   hap: {
     uuid: { generate: () => 'x' },
-    Service: { AccessoryInformation: 'Info', SecuritySystem: 'Sec', ContactSensor: 'CS' },
-    Characteristic: { Manufacturer: 'M', Model: 'Mo', SerialNumber: 'S', SecuritySystemCurrentState: 'Cur', SecuritySystemTargetState: 'Tgt', StatusFault: 'Fault', ContactSensorState: 'Contact', Name: 'Name', ConfiguredName: 'CName' },
+    Service: { AccessoryInformation: 'Info', SecuritySystem: 'Sec', ContactSensor: 'CS', Switch: 'SW' },
+    Characteristic: { Manufacturer: 'M', Model: 'Mo', SerialNumber: 'S', SecuritySystemCurrentState: 'Cur', SecuritySystemTargetState: 'Tgt', StatusFault: 'Fault', ContactSensorState: 'Contact', Name: 'Name', ConfiguredName: 'CName', On: 'On' },
     HapStatusError, HAPStatus: { SERVICE_COMMUNICATION_FAILURE: -70402 },
   },
   user: { storagePath: () => tmp },

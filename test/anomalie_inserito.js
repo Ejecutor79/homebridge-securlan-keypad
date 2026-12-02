@@ -2,6 +2,8 @@
 // Finta centrale INSERITA con la spia anomalia accesa: il plugin non deve digitare nulla
 // finche' l'impianto e' inserito, e deve leggere le anomalie dopo il disinserimento.
 // Uso: node test/anomalie_inserito.js  (circa 70 s)
+//      node test/anomalie_inserito.js anche-inserito   (readFaultsWhenArmed: deve leggere subito)
+const ANCHE = process.argv[2] === 'anche-inserito';
 const net = require('net'); const fs = require('fs'); const os = require('os'); const path = require('path');
 const plugin = require('../index.js');
 const { FRAME, CHARS } = plugin;
@@ -55,26 +57,33 @@ const upd = [];
 const mk = () => { const c = {}; c.onGet = (f) => { c.get = f; return c; }; c.onSet = (f) => { c.set = f; return c; }; return c; };
 class Svc { constructor(n) { this.n = n; this.ch = {}; } getCharacteristic(k) { return (this.ch[k] ||= mk()); } setCharacteristic() { return this; } testCharacteristic() { return false; } addOptionalCharacteristic() {} updateCharacteristic(k, v) { upd.push(`${this.n}.${k}=${v}`); } }
 const svcs = {};
-const acc = { UUID: 'x', displayName: 'Allarme', getService: (S) => (S === 'Info' ? (svcs.info ||= new Svc('info')) : null), getServiceById: () => null, addService: (S, name, sub) => (svcs[sub || 'sec'] = new Svc(sub || 'sec')) };
+const acc = { UUID: 'x', displayName: 'Allarme', getService: (S) => (S === 'Info' ? (svcs.info ||= new Svc('info')) : null), getServiceById: () => null, removeService() {}, addService: (S, name, sub) => (svcs[sub || 'sec'] = new Svc(sub || 'sec')) };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-')); fs.writeFileSync(path.join(tmp, 'securlan-codice'), '1234\n', { mode: 0o600 });
 class HapStatusError extends Error {}
 const logs = []; const log = { info: (m) => logs.push('I ' + m), warn: (m) => logs.push('W ' + m), error: (m) => logs.push('E ' + m), debug() {} };
 let P; const h = {};
 const api = { registerPlatform: (a, b, X) => { P = X; }, on: (e, f) => { h[e] = f; },
-  hap: { uuid: { generate: () => 'x' }, Service: { AccessoryInformation: 'Info', SecuritySystem: 'Sec', ContactSensor: 'CS' },
-    Characteristic: { Manufacturer: 1, Model: 2, SerialNumber: 3, SecuritySystemCurrentState: 'Cur', SecuritySystemTargetState: 'Tgt', StatusFault: 'Fault', ContactSensorState: 'Contact', Name: 'Name', ConfiguredName: 'CName' },
+  hap: { uuid: { generate: () => 'x' }, Service: { AccessoryInformation: 'Info', SecuritySystem: 'Sec', ContactSensor: 'CS', Switch: 'SW' },
+    Characteristic: { Manufacturer: 1, Model: 2, SerialNumber: 3, SecuritySystemCurrentState: 'Cur', SecuritySystemTargetState: 'Tgt', StatusFault: 'Fault', ContactSensorState: 'Contact', Name: 'Name', ConfiguredName: 'CName', On: 'On' },
     HapStatusError, HAPStatus: { SERVICE_COMMUNICATION_FAILURE: -70402 } },
   user: { storagePath: () => tmp }, platformAccessory: function () { return acc; }, registerPlatformAccessories() {}, unregisterPlatformAccessories() {} };
 plugin(api);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 srv.listen(0, '127.0.0.1', async () => {
-  const p = new P(log, { host: '127.0.0.1', port: srv.address().port, pollSeconds: 0.1 }, api); h.didFinishLaunching();
+  const p = new P(log, { host: '127.0.0.1', port: srv.address().port, pollSeconds: 0.1, readFaultsWhenArmed: ANCHE }, api); h.didFinishLaunching();
   await wait(25000);
+  if (ANCHE) {
+    await wait(12000);
+    const t = typed.filter((x) => x !== 'IDLE');
+    console.log('anche-inserito: tasti a impianto inserito =', t.join(','), '| schermo', screen);
+    console.log('ESITO:', t.includes('MENU_PRG') && screen === 'idle' && logs.some((l) => l.includes('Anomalie: SUPERVISIONE')) ? 'OK' : 'ERRORE');
+    p.alarm.panel.stop(); process.exit(0);
+  }
   const primaDis = typed.filter((t) => t !== 'IDLE');
   console.log('inserito, 25 s con spia accesa: tasti inviati =', primaDis.length, '| stato Casa', svcs.sec.ch.Cur.get(), '| sensore anomalia', svcs.anomalia.ch.Contact.get());
   armed = false;                       // disinserito (per esempio dalla tastiera)
   await wait(40000);
   console.log('dopo il disinserimento: schermo', screen, '| tasti:', typed.filter((t) => t !== 'IDLE').join(','));
-  console.log('ESITO:', primaDis.length === 0 && typed.includes('MENU_PRG') && screen === 'idle' && logs.some((l) => l.includes('Anomalie allarme: SUPERVISIONE')) ? 'OK' : 'ERRORE');
+  console.log('ESITO:', primaDis.length === 0 && typed.includes('MENU_PRG') && screen === 'idle' && logs.some((l) => l.includes('Anomalie: SUPERVISIONE')) ? 'OK' : 'ERRORE');
   p.alarm.panel.stop(); console.log('--- registro'); console.log(logs.join('\n')); console.log('codice nel registro?', logs.some((l) => l.includes('1234'))); process.exit(0);
 });

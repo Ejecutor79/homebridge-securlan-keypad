@@ -54,14 +54,14 @@ const upd = [];
 const mk = () => { const c = {}; c.onGet = (f) => { c.get = f; return c; }; c.onSet = (f) => { c.set = f; return c; }; return c; };
 class Svc { constructor(n) { this.n = n; this.ch = {}; } getCharacteristic(k) { return (this.ch[k] ||= mk()); } setCharacteristic() { return this; } testCharacteristic() { return false; } addOptionalCharacteristic() {} updateCharacteristic(k, v) { upd.push(`${this.n}.${k}=${v}`); } }
 const svcs = {};
-const acc = { UUID: 'x', displayName: 'Allarme', getService: (S) => (S === 'Info' ? (svcs.info ||= new Svc('info')) : null), getServiceById: () => null, addService: (S, name, sub) => (svcs[sub || 'sec'] = new Svc(sub || 'sec')) };
+const acc = { UUID: 'x', displayName: 'Allarme', getService: (S) => (S === 'Info' ? (svcs.info ||= new Svc('info')) : null), getServiceById: () => null, removeService() {}, addService: (S, name, sub) => (svcs[sub || 'sec'] = new Svc(sub || 'sec')) };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-')); fs.writeFileSync(path.join(tmp, 'securlan-codice'), '1234\n', { mode: 0o600 });
 class HapStatusError extends Error {}
 const logs = []; const log = { info: (m) => logs.push('I ' + m), warn: (m) => logs.push('W ' + m), error: (m) => logs.push('E ' + m), debug() {} };
 let P; const h = {};
 const api = { registerPlatform: (a, b, X) => { P = X; }, on: (e, f) => { h[e] = f; },
-  hap: { uuid: { generate: () => 'x' }, Service: { AccessoryInformation: 'Info', SecuritySystem: 'Sec', ContactSensor: 'CS' },
-    Characteristic: { Manufacturer: 1, Model: 2, SerialNumber: 3, SecuritySystemCurrentState: 'Cur', SecuritySystemTargetState: 'Tgt', StatusFault: 'Fault', ContactSensorState: 'Contact', Name: 'Name', ConfiguredName: 'CName' },
+  hap: { uuid: { generate: () => 'x' }, Service: { AccessoryInformation: 'Info', SecuritySystem: 'Sec', ContactSensor: 'CS', Switch: 'SW' },
+    Characteristic: { Manufacturer: 1, Model: 2, SerialNumber: 3, SecuritySystemCurrentState: 'Cur', SecuritySystemTargetState: 'Tgt', StatusFault: 'Fault', ContactSensorState: 'Contact', Name: 'Name', ConfiguredName: 'CName', On: 'On' },
     HapStatusError, HAPStatus: { SERVICE_COMMUNICATION_FAILURE: -70402 } },
   user: { storagePath: () => tmp }, platformAccessory: function () { return acc; }, registerPlatformAccessories() {}, unregisterPlatformAccessories() {} };
 plugin(api);
