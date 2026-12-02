@@ -56,7 +56,7 @@
         "default": false
       },
       "readFaults": {
-        "title": "Leggi il dettaglio delle anomalie dal menu della centrale - Read fault details from the panel menu",
+        "title": "Leggi il dettaglio delle anomalie dal menu della centrale (solo a impianto disinserito) - Read fault details from the panel menu (only while disarmed)",
         "type": "boolean",
         "default": true
       },

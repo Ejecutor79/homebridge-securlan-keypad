@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5 — 2026-12-02
+- Fault details are read from the user menu **only while the panel is disarmed** (date and time on line 1 and every partition `-`, not ready or siren delay). If the anomaly light turns on while the system is armed, in alarm or during entry/exit time, the plugin types nothing: the *Anomalia* sensor and *Status Fault* still update from the light, and the details are read about 15 s after the next disarm. The same check is repeated right before the code is typed.
+- New test `test/anomalie_inserito.js`: armed panel with the anomaly light on (no keys sent), then disarm (faults read).
+
 ## 1.1.4 — 2026-12-01
 - The status file is always written inside the Homebridge storage folder: a relative `statusFile` is resolved there (not in the current working directory), and a path outside it is ignored with a warning. A relative `codeFile` is also resolved inside the storage folder.
 
