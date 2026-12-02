@@ -66,6 +66,34 @@
         "default": 6,
         "minimum": 1
       },
+      "readFaultsWhenArmed": {
+        "title": "Leggi le anomalie anche a impianto inserito - Read faults also while armed",
+        "description": "Spento = solo a impianto disinserito (consigliato). Acceso: anche in parziale o totale, mai durante un allarme o il tempo di ingresso/uscita. - Off = only while disarmed (recommended). On: also while armed, never during an alarm or entry/exit time.",
+        "type": "boolean",
+        "default": false
+      },
+      "faultButton": {
+        "title": "Pulsante \"Controlla anomalie\" in Casa - \"Check faults\" button in Home",
+        "type": "boolean",
+        "default": true
+      },
+      "nameFaultButton": {
+        "title": "Nome del pulsante - Button name",
+        "type": "string",
+        "default": "Controlla anomalie"
+      },
+      "nameAnomalieTrovate": {
+        "title": "Nome del sensore anomalie trovate - Faults found sensor name",
+        "description": "Aperto se l'ultimo controllo ha trovato anomalie (anche zone isolate). - Open if the last check found faults (isolated zones included).",
+        "type": "string",
+        "default": "Anomalie trovate"
+      },
+      "readAlarmZones": {
+        "title": "Dopo un allarme leggi le zone scattate dalla memoria eventi - After an alarm read the triggered zones from the event memory",
+        "description": "Solo a impianto disinserito; i nomi finiscono nel registro e nel file di stato. - Only while disarmed; the names go to the log and the status file.",
+        "type": "boolean",
+        "default": true
+      },
       "nameRete": {
         "title": "Nome del sensore rete 220 V - Mains sensor name",
         "type": "string",
@@ -75,6 +103,61 @@
         "title": "Nome del sensore anomalia - Fault sensor name",
         "type": "string",
         "default": "Anomalia"
+      },
+      "nameSuona": {
+        "title": "Nome del sensore sirene - Siren sensor name",
+        "type": "string",
+        "default": "Sta suonando"
+      },
+      "nameTelefonata": {
+        "title": "Nome del sensore telefonata - Phone call sensor name",
+        "type": "string",
+        "default": "Telefonata in corso"
+      },
+      "nameMemoria": {
+        "title": "Nome del sensore memoria di allarme - Alarm memory sensor name",
+        "type": "string",
+        "default": "Allarme avvenuto"
+      },
+      "nameZona1": {
+        "title": "Nome della partizione 1 - Partition 1 name",
+        "type": "string",
+        "default": "Zona 1"
+      },
+      "nameZona2": {
+        "title": "Nome della partizione 2 - Partition 2 name",
+        "type": "string",
+        "default": "Zona 2"
+      },
+      "nameZona3": {
+        "title": "Nome della partizione 3 - Partition 3 name",
+        "type": "string",
+        "default": "Zona 3"
+      },
+      "nameZona4": {
+        "title": "Nome della partizione 4 - Partition 4 name",
+        "type": "string",
+        "default": "Zona 4"
+      },
+      "nameZona5": {
+        "title": "Nome della partizione 5 - Partition 5 name",
+        "type": "string",
+        "default": "Zona 5"
+      },
+      "nameZona6": {
+        "title": "Nome della partizione 6 - Partition 6 name",
+        "type": "string",
+        "default": "Zona 6"
+      },
+      "nameZona7": {
+        "title": "Nome della partizione 7 - Partition 7 name",
+        "type": "string",
+        "default": "Zona 7"
+      },
+      "nameZona8": {
+        "title": "Nome della partizione 8 - Partition 8 name",
+        "type": "string",
+        "default": "Zona 8"
       },
       "statusFile": {
         "title": "Nome del file di stato per altri programmi - Status file name for other tools",

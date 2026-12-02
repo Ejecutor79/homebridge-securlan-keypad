@@ -1,8 +1,18 @@
 # Changelog
 
-## 1.1.5 — 2026-12-02
-- Fault details are read from the user menu **only while the panel is disarmed** (date and time on line 1 and every partition `-`, not ready or siren delay). If the anomaly light turns on while the system is armed, in alarm or during entry/exit time, the plugin types nothing: the *Anomalia* sensor and *Status Fault* still update from the light, and the details are read about 15 s after the next disarm. The same check is repeated right before the code is typed.
-- New test `test/anomalie_inserito.js`: armed panel with the anomaly light on (no keys sent), then disarm (faults read).
+## 1.2.0 — 2026-12-02
+- **Alarm sensors** (from a real alarm recorded on 2026-12-02): *Sta suonando* (open while the display shows ALLARME), *Telefonata in corso* (open while the idle display shows `T` between date and time), *Allarme avvenuto* (alarm memory: opens with the alarm, stays open while the partition lights blink slowly after disarming, closes when the memory is cleared with code + OFF + OFF or a disarm from Home).
+- **8 partition sensors** *Zona 1*…*Zona 8* (renamable in the settings): the ones whose partition shows `A` during the alarm open, so the Home notification tells which partition triggered. They close with the alarm memory.
+- **Triggered zones by name**: after an alarm, once the panel is disarmed, the plugin reads the zone list (menu 03) and the event memory (menu 04, back to the arming event) and logs e.g. `Allarme da: IR Cucina, Fin Cucina Dx`. Option `readAlarmZones` (on by default).
+- **Activity register**: the last 20 events (arming state, alarm with partitions, sirens stopped, phone call, memory cleared, mains, anomalies, commands from Home) with date and time, kept in the status file across restarts and written to the log. Normal states in Title Case, alarm messages in sentence case.
+- Fault details are read from the user menu **only while the panel is disarmed** by default; new option `readFaultsWhenArmed` (off by default) also allows it while armed (never during an alarm or entry/exit time). Tested on a real panel armed in partial mode: the menu opens and nothing else changes.
+- New **"Controlla anomalie" button** (switch that turns itself off) to read the fault details on demand, even with the anomaly light off, and new sensor **"Anomalie trovate"**, open when the last check found faults (zone or system; isolated zones are listed by the panel too). The button is a separate accessory, so the alarm tile in Home shows only the arming selector. Options `faultButton`, `nameFaultButton`, `nameAnomalieTrovate`.
+- Keypad lights decoded in **pairs** (two lights per byte: mains + battery, anomaly + exclusion, partitions 1+2, 3+4, …).
+- **Status file** extended: `statoTesto`, `evento`, `memoria`, `zoneAllarme`, `zoneSensori`, `anomalieTrovate`, `registro` (besides the previous fields). Documented field by field in the README, with a security note for anyone showing it on a web page.
+- Log messages rewritten: `Centrale Collegata`, `Centrale Non Raggiungibile (reason)`, `Plugin Fermato` on a Homebridge restart (instead of a misleading "unreachable"), `Comando da Casa: Inserimento Parziale / Inserimento Totale / Disinserimento`, `Anomalie: …`.
+- Disarming from Home still sends code + OFF + OFF, so it also clears the alarm memory.
+- README: all the new sensors and options, what happens after an alarm, the activity register, the status file, the light codes in pairs.
+- New tests: `test/allarme.js` (replay of the real alarm and a disarm from Home), `test/anomalie_inserito.js` (armed panel: no keys until disarm; `anche-inserito` for the new option).
 
 ## 1.1.4 — 2026-12-01
 - The status file is always written inside the Homebridge storage folder: a relative `statusFile` is resolved there (not in the current working directory), and a path outside it is ignored with a warning. A relative `codeFile` is also resolved inside the storage folder.
