@@ -339,7 +339,7 @@ class Panel extends EventEmitter {
   //   codice + #  -> "<01> ANOMALIE ZONE"   OFF -> elenco (giu' per scorrere)  * -> "<01>"
   //   giu'        -> "<02> ANOMALIE SISTEMA" OFF -> elenco                     * -> "<02>"
   //   * fino a "ESCI DAL MENU ?", OFF -> data e ora
-  // Solo lettura; parte solo se la tastiera e' a riposo; esce sempre dal menu.
+  // Solo lettura; parte solo con la tastiera a riposo e l'impianto DISINSERITO; esce sempre dal menu.
   // ------------------------------------------------------------------------
 
   /** Accoda la lettura; risolve con { ok, voci: [testo...], motivo }. */
@@ -370,6 +370,8 @@ class Panel extends EventEmitter {
   async _menuAnomalieInner(code) {
     let p = await this._settle(600);
     if (!p || !p.idle) return { ok: false, voci: [], motivo: 'tastiera non a riposo' };
+    // mai a impianto inserito, in allarme o con tempo di ingresso/uscita: solo disinserito
+    if (p.state !== 'disarmed') return { ok: false, voci: [], motivo: 'impianto non disinserito', rimanda: true };
     const voci = [];
     let entrato = false;
     try {
@@ -498,6 +500,7 @@ class AlarmAccessory {
     this.faultRecheckMs = (Number(config.faultRecheckHours) || 6) * 3600 * 1000;
     this.faultTimer = null;
     this.faultRetries = 0;
+    this.faultDeferred = false;     // lettura rimandata perche' l'impianto era inserito
 
     accessory.getService(Service.AccessoryInformation)
       .setCharacteristic(Characteristic.Manufacturer, 'Evoforce')
@@ -605,6 +608,7 @@ class AlarmAccessory {
         if (prima !== null) this.log.info('Spia anomalia spenta: anomalie rientrate');
         this.guasti = [];
         this.guastiLetti = null;
+        this.faultDeferred = false;
         if (this.faultTimer) clearTimeout(this.faultTimer);
         this.faultTimer = null;
       }
@@ -631,9 +635,22 @@ class AlarmAccessory {
       this._scheduleFaultRead(60000);
       return;
     }
+    // il codice + # si digita solo a impianto disinserito: se e' inserito la lettura
+    // riparte al disinserimento (vedi _onUpdate); il sensore Anomalia funziona comunque
+    if (this.current !== 3) {
+      if (!this.faultDeferred) this.log.info('Spia anomalia accesa con impianto inserito: dettaglio letto al disinserimento');
+      this.faultDeferred = true;
+      return;
+    }
     const code = this._readCode();
     if (!code) return;
     const r = await this.panel.readAnomalies(code);
+    if (!r.ok && r.rimanda) {
+      // stato cambiato nel frattempo: se e' ancora disinserito si riprova, altrimenti al disinserimento
+      if (this.current === 3) this._scheduleFaultRead(2 * 60000);
+      else this.faultDeferred = true;
+      return;
+    }
     if (r.ok) {
       this.faultRetries = 0;
       this.guasti = r.voci;
@@ -692,6 +709,10 @@ class AlarmAccessory {
     this.current = cur;
     this.svc.updateCharacteristic(this.C.SecuritySystemCurrentState, cur);
     if (cur !== 4) this._setTargetFromCurrent();
+    if (cur === 3 && this.faultDeferred && this.anomalia) {
+      this.faultDeferred = false;
+      this._scheduleFaultRead(15000);
+    }
     this._saveStatus();
   }
 

@@ -33,7 +33,7 @@ Besides the *Security System*, the accessory exposes two **contact sensors** (cl
 | **Anomalia** | keypad *Anomaly* light (triangle): on = zone, system or telephone anomaly, fast blink = tamper. Also sets *Status Fault* on the Security System. |
 | **Rete** | keypad *Mains* light: steady = mains OK, slow blink = panel running on battery. |
 
-When the anomaly light turns on, the plugin reads the details from the user menu (01 *Anomalie zone*, 02 *Anomalie sistema*) and logs them, e.g. `Anomalie allarme: SUPERVISIONE: Balcone Cucina (isolata)` or `SCADENZA: Scheda SIM`. It only does so while the keypad is idle (date/time on the display), never during a command from Home, always exits the menu, and repeats every `faultRecheckHours` while the light stays on. Disable with `readFaults: false`.
+When the anomaly light turns on, the plugin reads the details from the user menu (01 *Anomalie zone*, 02 *Anomalie sistema*) and logs them, e.g. `Anomalie allarme: SUPERVISIONE: Balcone Cucina (isolata)` or `SCADENZA: Scheda SIM`. It only does so while the panel is **disarmed** and the keypad is idle (date/time on the display), never while armed, in alarm or during entry/exit time, never during a command from Home; it always exits the menu and repeats every `faultRecheckHours` while the light stays on. If the light turns on while the system is armed, the sensor still opens immediately and the details are read after the next disarm. Disable with `readFaults: false`.
 
 - Arming follows the user manual: *"the arming keys TOTAL, P1, P2 and the disarm key OFF are always preceded by the access code"* (unless the installer enabled quick arming with a long key press). After P1/TOTAL the panel lists the partitions on line 2 and **OFF** confirms.
 - Switching directly between armed modes (e.g. Home → Away) is refused: disarm first. The plugin does not press P1/TOTAL blindly while the system is armed.
@@ -86,7 +86,7 @@ The platform name in the config is `SecurLan`. Running it on a **child bridge** 
 | `codeFile` | `<storage>/securlan-codice` | File with the alarm code (a relative path is taken inside the storage folder); takes precedence over `code` |
 | `commandTimeoutSeconds` | `90` | How long to wait for the panel to confirm a command |
 | `logDisplay` | `false` | Log every display/LED change (useful to study unknown states) |
-| `readFaults` | `true` | Read the anomaly details from the user menu when the anomaly light turns on |
+| `readFaults` | `true` | Read the anomaly details from the user menu when the anomaly light turns on (only while disarmed) |
 | `faultRecheckHours` | `6` | Re-read interval while the anomaly light stays on |
 | `nameAnomalia` / `nameRete` | `Anomalia` / `Rete` | Names of the two contact sensors |
 | `statusFile` | `<storage>/securlan-stato.json` | State for other programs (status pages): arming state, mains, anomaly, faults. Always written inside the storage folder; never contains the code |
@@ -116,6 +116,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 - `tools/cattura_app.py <panel-ip>` — a logging bridge: point the official app at the computer running it (port 2101) and it prints every key frame the app sends, plus the panel's display. Digits are printed only as "cifra". This is how new keys (P2, #, *, …) can be recorded.
 - `node test/simulazione.js` — runs the plugin against a fake panel (no Homebridge needed): arming, disarming, alarm, connection loss.
 - `node test/menu_anomalie.js` — fake panel with lights and anomaly menu: mains/anomaly sensors and the automatic fault reading.
+- `node test/anomalie_inserito.js` — fake armed panel with the anomaly light on: no keys may be sent until it is disarmed, then the faults are read.
 
 Contributions are welcome, especially: decoding the checksum (to send any key), per-zone status (open/closed) as HomeKit sensors, and confirmation that it works with other firmware versions.
 
