@@ -55,8 +55,18 @@ const FRAME = {
   MENU_ESC:   hex('01 04 57 fa fa 3c e4 03 82 4c 70 02'), // '*': indietro / "ESCI DAL MENU ?"
 };
 
-// Spie della tastiera nel frame di risposta: 0x47 spenta, 0x51 accesa, 0x7b lampeggio lento
+// Spie della tastiera nel frame di risposta: ogni byte contiene DUE spie (prova del 02/12/2026):
+//   f[40] Rete + Batteria   f[41] Anomalia + Esclusione   f[42] partizioni 1+2   f[43] 3+4
+//   f[44] 5+6   f[45] 7+8 (ipotesi: non viste accese)
+// Valori visti (prima spia / seconda): 47 spenta/spenta, 51 accesa/spenta, 7b lenta/spenta,
+// d0 veloce/spenta, c1 accesa/accesa, a7 accesa/veloce, 04 veloce/veloce, 9a lenta/lenta.
+// Lampeggio lento di una partizione = memoria di allarme avvenuto (Manuale Utente pag. 8 e 63).
 const LED_OFF = 0x47, LED_ON = 0x51;
+const LED_PAIRS = new Map([
+  [0x47, ['spenta', 'spenta']], [0x51, ['accesa', 'spenta']], [0x7b, ['lenta', 'spenta']],
+  [0xd0, ['veloce', 'spenta']], [0xc1, ['accesa', 'accesa']], [0xa7, ['accesa', 'veloce']],
+  [0x04, ['veloce', 'veloce']], [0x9a, ['lenta', 'lenta']],
+]);
 
 const WAIT = Symbol('WAIT');   // pausa in una sequenza: si continua a interrogare
 const WAIT_MS = 500;
@@ -136,12 +146,19 @@ function parse(raw) {
     idle: DATE_LINE.test(line1),               // tastiera a riposo (data e ora): spie affidabili
     ledRete: f[40],                            // spia Rete 220 V [verificato]
     ledAnomalia: f[41],                        // spia Anomalia (triangolo)
+    ledPartizioni: [...f.subarray(42, 46)],    // spie delle partizioni 1-8, due per byte
+    // riga 1 a riposo: "O2/12/26 T 19:49" - lettera tra data e ora (ipotesi: S sirene, T telefonata)
+    segnale: DATE_LINE.test(line1) ? line1.charAt(9).trim() : '',
     rowHex: f.subarray(5, 37).toString('hex').replace(/(..)(?!$)/g, '$1 '),
     leds: f.subarray(37, 49).toString('hex').replace(/(..)(?!$)/g, '$1 '),
   };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Testi: stati normali con le iniziali maiuscole, messaggi di allarme solo con la prima maiuscola
+const STATI_TESTO = ['Inserito Parziale (A Casa)', 'Inserito Totale (Fuori Casa)', 'Inserito Parziale (Notte)', 'Disinserito', 'Sta suonando'];
+const REGISTRO_MAX = 20;
 
 /**
  * Collegamento con la centrale: un solo socket, un frame inviato -> un frame letto.
@@ -343,7 +360,7 @@ class Panel extends EventEmitter {
   // ------------------------------------------------------------------------
 
   /** Accoda la lettura; risolve con { ok, voci: [testo...], motivo }. */
-  readAnomalies(code) {
+  readAnomalies(code, anchesInserito = false) {
     return new Promise((resolve) => {
       if (!this.connected) {
         resolve({ ok: false, voci: [], motivo: 'centrale non collegata' });
@@ -351,27 +368,29 @@ class Panel extends EventEmitter {
       }
       const timer = setTimeout(() => resolve({ ok: false, voci: [], motivo: 'lettura interrotta' }), 90000);
       this.queue.push(async () => {
-        const r = await this._menuAnomalie(code);
+        const r = await this._menuAnomalie(code, anchesInserito);
         clearTimeout(timer);
         resolve(r);
       });
     });
   }
 
-  async _menuAnomalie(code) {
+  async _menuAnomalie(code, anchesInserito) {
     this.busy = true;
     try {
-      return await this._menuAnomalieInner(code);
+      return await this._menuAnomalieInner(code, anchesInserito);
     } finally {
       this.busy = false;
     }
   }
 
-  async _menuAnomalieInner(code) {
+  async _menuAnomalieInner(code, anchesInserito) {
     let p = await this._settle(600);
     if (!p || !p.idle) return { ok: false, voci: [], motivo: 'tastiera non a riposo' };
-    // mai a impianto inserito, in allarme o con tempo di ingresso/uscita: solo disinserito
-    if (p.state !== 'disarmed') return { ok: false, voci: [], motivo: 'impianto non disinserito', rimanda: true };
+    // mai in allarme o con tempo di ingresso/uscita (stato null); a impianto inserito solo se
+    // l'utente l'ha abilitato (readFaultsWhenArmed: provato il 02/12/2026 in parziale, nessun effetto)
+    const ok = p.state === 'disarmed' || (anchesInserito && (p.state === 'armed_home' || p.state === 'armed_away'));
+    if (!ok) return { ok: false, voci: [], motivo: 'impianto non disinserito', rimanda: true };
     const voci = [];
     let entrato = false;
     try {
@@ -408,6 +427,87 @@ class Panel extends EventEmitter {
       p = await this._key(FRAME.MENU_GIU);
     }
     return voci;
+  }
+
+  // ------------------------------------------------------------------------
+  // Zone che hanno fatto scattare l'allarme (prova del 02/12/2026), solo lettura:
+  //   menu 03 GESTIONE ZONE, OFF -> elenco "<RO17> WE2-O1 ->A" + "IR Cucina" (giu' per scorrere, * esce)
+  //   menu 04 MEMORIA EVENTI, OFF -> "O18> O2/12 19:48" + "ALLARME   ZR.O17" (dal piu' recente)
+  //   si legge fino all'inserimento ("ON:") che precede l'allarme. ZR.nnn = zona Rnnn, ZF.nnn = ZF-nnn.
+  // ------------------------------------------------------------------------
+
+  /** Accoda la lettura; risolve con { ok, zone: [nome...], motivo }. */
+  readAlarmZones(code, anchesInserito = false) {
+    return new Promise((resolve) => {
+      if (!this.connected) {
+        resolve({ ok: false, zone: [], motivo: 'centrale non collegata' });
+        return;
+      }
+      const timer = setTimeout(() => resolve({ ok: false, zone: [], motivo: 'lettura interrotta' }), 180000);
+      this.queue.push(async () => {
+        this.busy = true;
+        let r;
+        try {
+          r = await this._menuZoneAllarme(code, anchesInserito);
+        } finally {
+          this.busy = false;
+        }
+        clearTimeout(timer);
+        resolve(r);
+      });
+    });
+  }
+
+  async _menuZoneAllarme(code, anchesInserito) {
+    let p = await this._settle(600);
+    if (!p || !p.idle) return { ok: false, zone: [], motivo: 'tastiera non a riposo' };
+    const ok = p.state === 'disarmed' || (anchesInserito && (p.state === 'armed_home' || p.state === 'armed_away'));
+    if (!ok) return { ok: false, zone: [], motivo: 'impianto non disinserito', rimanda: true };
+    const norm = (t) => t.replace(/O/g, '0');
+    let entrato = false;
+    try {
+      entrato = true;
+      for (const d of code) await this._exchange(FRAME[d]);
+      p = await this._key(FRAME.MENU_PRG, 1500);
+      if (!p.line1.startsWith('<O1>')) return { ok: false, zone: [], motivo: `menu non aperto (${p.line1.trim()})` };
+      for (let i = 0; i < 2; i++) p = await this._key(FRAME.MENU_GIU);
+      if (!p.line1.startsWith('<O3>')) return { ok: false, zone: [], motivo: 'voce 03 non trovata' };
+      // 1) elenco zone: codice -> nome
+      const nomi = new Map();
+      p = await this._key(FRAME.OFF, 1500);
+      const prima = p.line1 + p.line2;
+      for (let i = 0; i < 250; i++) {
+        const m = p.line1.match(/^<\s*(ZF-|R)([\dO]{2,3})>/);
+        if (m) nomi.set((m[1] === 'R' ? 'ZR' : 'ZF') + norm(m[2]).padStart(3, '0'), p.line2.trim());
+        p = await this._key(FRAME.MENU_GIU, 800);
+        if (p.line1 + p.line2 === prima) break;
+      }
+      p = await this._key(FRAME.MENU_ESC);
+      if (p.line1.startsWith('<O3>')) p = await this._key(FRAME.MENU_GIU);
+      if (!p.line1.startsWith('<O4>')) return { ok: false, zone: [], motivo: 'voce 04 non trovata' };
+      // 2) memoria eventi, dal piu' recente fino all'inserimento
+      p = await this._key(FRAME.OFF, 1500);
+      const codici = [];
+      const visti = new Set();
+      for (let i = 0; i < 40; i++) {
+        const riga = p.line1 + p.line2;
+        if (visti.has(riga)) break;
+        visti.add(riga);
+        const a = p.line2.match(/ALLARME\s+(Z[FR])\.([\dO]{3})/);
+        if (a) {
+          const c = a[1] + norm(a[2]);
+          if (!codici.includes(c)) codici.push(c);
+        }
+        if (/^ON:/.test(p.line2.trim()) && codici.length) break;
+        p = await this._key(FRAME.MENU_GIU, 800);
+      }
+      await this._key(FRAME.MENU_ESC);
+      // in ordine di tempo: il primo evento in memoria e' il piu' recente
+      const zone = codici.reverse().map((c) => nomi.get(c) || c);
+      return { ok: true, zone };
+    } finally {
+      if (entrato) await this._esciMenu();
+    }
   }
 
   /** '*' fino a "ESCI DAL MENU ?", poi OFF; true se la tastiera torna a data e ora. */
@@ -451,20 +551,28 @@ class SecurLanPlatform {
       this.log.error('Indirizzo IP della centrale non impostato (host): il plugin non parte - Panel IP address (host) not set: plugin not started');
       return;
     }
+    const prendi = (uuid, nome) => {
+      let a = this.cached.find((x) => x.UUID === uuid);
+      if (!a) {
+        a = new this.api.platformAccessory(nome, uuid);
+        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [a]);
+      }
+      return a;
+    };
     const uuid = this.api.hap.uuid.generate(`securlan:${host}`);
-    let acc = this.cached.find((a) => a.UUID === uuid);
-    if (!acc) {
-      acc = new this.api.platformAccessory(this.config.name || 'Allarme', uuid);
-      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
-    }
-    const stale = this.cached.filter((a) => a.UUID !== uuid);
+    const acc = prendi(uuid, this.config.name || 'Allarme');
+    // pulsante "Controlla anomalie" in un accessorio a parte: nella scheda dell'antifurto
+    // Casa mostrerebbe l'interruttore accanto al selettore, senza nome
+    const uuidTasto = this.api.hap.uuid.generate(`securlan:${host}:controlla`);
+    const tasto = this.config.faultButton !== false ? prendi(uuidTasto, this.config.nameFaultButton || 'Controlla anomalie') : null;
+    const stale = this.cached.filter((a) => a.UUID !== uuid && !(tasto && a.UUID === uuidTasto));
     if (stale.length) this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale);
-    this.alarm = new AlarmAccessory(this, acc, host);
+    this.alarm = new AlarmAccessory(this, acc, host, tasto);
   }
 }
 
 class AlarmAccessory {
-  constructor(platform, accessory, host) {
+  constructor(platform, accessory, host, accTasto) {
     const { api, log, config } = platform;
     this.log = log;
     this.api = api;
@@ -501,6 +609,20 @@ class AlarmAccessory {
     this.faultTimer = null;
     this.faultRetries = 0;
     this.faultDeferred = false;     // lettura rimandata perche' l'impianto era inserito
+    this.readFaultsWhenArmed = config.readFaultsWhenArmed === true;
+    this.faultManual = false;       // lettura chiesta con il pulsante
+
+    // allarme: sirene, telefonata, memoria e partizioni ("zone") in allarme
+    this.suona = false;
+    this.telefonata = false;
+    this.memoria = false;
+    this.zoneAllarme = new Set();   // indici 0-7 delle partizioni con la A sul display
+    this.nomiZone = [];
+    for (let i = 1; i <= 8; i++) this.nomiZone.push(String(config[`nameZona${i}`] || `Zona ${i}`));
+    this.registro = this._caricaRegistro();
+    this.readAlarmZones = config.readAlarmZones !== false;
+    this.zonePending = false;       // dopo un allarme: leggere dalla memoria eventi le zone scattate
+    this.zoneSensori = [];          // nomi delle zone lette dalla memoria eventi
 
     accessory.getService(Service.AccessoryInformation)
       .setCharacteristic(Characteristic.Manufacturer, 'Evoforce')
@@ -526,6 +648,46 @@ class AlarmAccessory {
     this.svcRete.getCharacteristic(Characteristic.ContactSensorState)
       .onGet(() => this._value(this.reteOk === null ? null : (this.reteOk ? 0 : 1)));
 
+    // allarme: aperto = sta suonando / telefonata in corso / memoria di allarme / partizione in allarme
+    this.svcSuona = this._contatto(accessory, 'suona', config.nameSuona || 'Sta suonando');
+    this.svcTelefonata = this._contatto(accessory, 'telefonata', config.nameTelefonata || 'Telefonata in corso');
+    this.svcMemoria = this._contatto(accessory, 'memoria', config.nameMemoria || 'Allarme avvenuto');
+    this.svcZone = this.nomiZone.map((n, i) => this._contatto(accessory, `zona${i + 1}`, n));
+    this.svcSuona.getCharacteristic(Characteristic.ContactSensorState).onGet(() => this._value(this.suona ? 1 : 0));
+    this.svcTelefonata.getCharacteristic(Characteristic.ContactSensorState).onGet(() => this._value(this.telefonata ? 1 : 0));
+    this.svcMemoria.getCharacteristic(Characteristic.ContactSensorState).onGet(() => this._value(this.memoria ? 1 : 0));
+    this.svcZone.forEach((sv, i) => sv.getCharacteristic(Characteristic.ContactSensorState)
+      .onGet(() => this._value(this.zoneAllarme.has(i) ? 1 : 0)));
+
+    // "Anomalie trovate": aperto se l'ultimo controllo dal menu ha trovato anomalie (zone o sistema)
+    this.anomalieTrovate = null;
+    this.svcTrovate = this._contatto(accessory, 'trovate', config.nameAnomalieTrovate || 'Anomalie trovate');
+    this.svcTrovate.getCharacteristic(Characteristic.ContactSensorState).onGet(() => (this.anomalieTrovate ? 1 : 0));
+
+    // pulsante "Controlla anomalie" (interruttore che torna spento da solo)
+    const vecchio = accessory.getServiceById(Service.Switch, 'leggi');   // 1.2.0 di prova: era dentro l'allarme
+    if (vecchio) accessory.removeService(vecchio);
+    if (accTasto) {
+      const nome = config.nameFaultButton || 'Controlla anomalie';
+      accTasto.getService(Service.AccessoryInformation)
+        .setCharacteristic(Characteristic.Manufacturer, 'Evoforce')
+        .setCharacteristic(Characteristic.Model, 'SecurLAN')
+        .setCharacteristic(Characteristic.SerialNumber, `${host}-controlla`);
+      const tasto = accTasto.getServiceById(Service.Switch, 'leggi') || accTasto.addService(Service.Switch, nome, 'leggi');
+      tasto.setCharacteristic(Characteristic.Name, nome);
+      if (Characteristic.ConfiguredName) {
+        if (!tasto.testCharacteristic(Characteristic.ConfiguredName)) tasto.addOptionalCharacteristic(Characteristic.ConfiguredName);
+        tasto.setCharacteristic(Characteristic.ConfiguredName, nome);
+      }
+      tasto.getCharacteristic(Characteristic.On)
+        .onGet(() => false)
+        .onSet((v) => {
+          if (!v) return;
+          setTimeout(() => tasto.updateCharacteristic(Characteristic.On, false), 1000);
+          this._leggiOra();
+        });
+    }
+
     this.panel = new Panel({
       host,
       port: Number(config.port) || 2101,
@@ -533,10 +695,13 @@ class AlarmAccessory {
     });
     this.panel.on('update', (p) => this._onUpdate(p));
     this.panel.on('connection', (ok, why) => {
-      if (ok) this.log.info(`Collegato alla centrale ${host}`);
-      else this.log.warn(`Centrale ${host} non raggiungibile: ${why || 'motivo sconosciuto'}`);
       this.svc.updateCharacteristic(Characteristic.StatusFault, this._fault());
-      for (const sv of [this.svcAnomalia, this.svcRete]) sv.updateCharacteristic(Characteristic.StatusFault, ok ? 0 : 1);
+      for (const sv of [this.svcAnomalia, this.svcRete, this.svcSuona, this.svcTelefonata, this.svcMemoria, this.svcTrovate, ...this.svcZone]) {
+        sv.updateCharacteristic(Characteristic.StatusFault, ok ? 0 : 1);
+      }
+      if (ok) this._evento(`Centrale Collegata (${host})`);
+      else if (why === 'plugin fermato') this._evento('Plugin Fermato');   // arresto o riavvio di Homebridge
+      else this._evento(`Centrale Non Raggiungibile (${why || 'motivo sconosciuto'})`, 'warn');
       this._saveStatus();
     });
     this.panel.start();
@@ -550,10 +715,17 @@ class AlarmAccessory {
       centrale: this.host,
       collegata: this.panel ? this.panel.connected : false,
       stato: this.current === null ? null : NOMI[this.current],
+      statoTesto: this.current === null ? null : STATI_TESTO[this.current],
+      evento: this.suona ? 'Sta suonando' : this.telefonata ? 'Telefonata in corso' : null,
+      memoria: this.memoria,
+      zoneAllarme: [...this.zoneAllarme].sort().map((i) => this.nomiZone[i]),
+      zoneSensori: this.zoneSensori,
       rete: this.reteOk,
       anomalia: this.anomalia,
       guasti: this.guasti,
       guastiLetti: this.guastiLetti || null,
+      anomalieTrovate: this.anomalieTrovate,
+      registro: this.registro,
     };
     const json = JSON.stringify(st, null, 2);
     if (json.replace(/"aggiornato": "[^"]*",/, '') === this._lastStatus) return;
@@ -564,6 +736,62 @@ class AlarmAccessory {
     } catch (e) {
       this.log.debug(`Stato non scritto su ${this.statusFile}: ${e.message}`);
     }
+  }
+
+  /** Ultime attivita' (per la pagina di stato): riprese dal file di stato dopo un riavvio. */
+  _caricaRegistro() {
+    try {
+      const d = JSON.parse(fs.readFileSync(this.statusFile, 'utf8'));
+      if (Array.isArray(d.registro)) return d.registro.filter((r) => r && r.ora && r.testo).slice(0, REGISTRO_MAX);
+    } catch (e) { /* nessun file o file non valido: registro vuoto */ }
+    return [];
+  }
+
+  /** Aggiunge un'attivita' al registro (la piu' recente per prima) e la scrive nel log. */
+  _evento(testo, livello = 'info') {
+    if (this.registro.length && this.registro[0].testo === testo) return;   // niente doppioni di fila
+    this.registro.unshift({ ora: new Date().toISOString(), testo });
+    this.registro.length = Math.min(this.registro.length, REGISTRO_MAX);
+    this.log[livello](testo);
+    this._saveStatus();
+  }
+
+  /** Dopo un allarme, a impianto disinserito: nomi delle zone scattate dalla memoria eventi. */
+  _scheduleZoneRead(ms) {
+    if (this.zoneTimer) clearTimeout(this.zoneTimer);
+    this.zoneTimer = setTimeout(() => {
+      this.zoneTimer = null;
+      this._readZones().catch((e) => {
+        this.log.error(`Lettura zone dell'allarme: ${e && e.message}`);
+        this._scheduleZoneRead(10 * 60000);
+      });
+    }, ms);
+  }
+
+  async _readZones() {
+    if (!this.zonePending || !this.panel.connected) return;
+    if (this.cmdTimer || this.panel.queue.length || this.suona) {
+      this._scheduleZoneRead(60000);
+      return;
+    }
+    if (this.current !== 3) return;   // riparte al prossimo disinserimento
+    const code = this._readCode();
+    if (!code) return;
+    const r = await this.panel.readAlarmZones(code, false);
+    if (!r.ok) {
+      if (this.current === 3) this._scheduleZoneRead(r.rimanda ? 2 * 60000 : 10 * 60000);
+      this.log.info(`Lettura zone dell'allarme non riuscita (${r.motivo})`);
+      return;
+    }
+    this.zonePending = false;
+    this.zoneSensori = r.zone;
+    this._evento(r.zone.length ? `Allarme da: ${r.zone.join(', ')}` : 'Allarme da: zona non trovata in memoria eventi', 'warn');
+  }
+
+  /** Pulsante "Controlla anomalie": lettura subito, anche con la spia spenta. */
+  _leggiOra() {
+    this.faultManual = true;
+    this._scheduleFaultRead(500, true);
   }
 
   _contatto(accessory, subtype, name) {
@@ -590,7 +818,7 @@ class AlarmAccessory {
     const anomalia = p.ledAnomalia !== LED_OFF;        // accesa o lampeggiante (manomissione)
     if (reteOk !== this.reteOk) {
       if (this.reteOk !== null || !reteOk) {
-        this.log[reteOk ? 'info' : 'warn'](`Rete 220 V allarme: ${reteOk ? 'presente' : 'ASSENTE (centrale a batteria)'} (spia ${p.ledRete.toString(16)})`);
+        this._evento(reteOk ? 'Rete 220 V Presente' : 'Rete 220 V Assente (Centrale a Batteria)', reteOk ? 'info' : 'warn');
       }
       this.reteOk = reteOk;
       this.svcRete.updateCharacteristic(this.C.ContactSensorState, reteOk ? 0 : 1);
@@ -602,10 +830,10 @@ class AlarmAccessory {
       this.svcAnomalia.updateCharacteristic(this.C.ContactSensorState, anomalia ? 1 : 0);
       this.svc.updateCharacteristic(this.C.StatusFault, this._fault());
       if (anomalia) {
-        this.log.warn(`Spia anomalia accesa${p.ledAnomalia === 0xd0 ? ' (lampeggio veloce: manomissione)' : ''}: leggo il dettaglio dal menu`);
+        this._evento(p.ledAnomalia === 0xd0 ? 'Manomissione (Spia Anomalia Lampeggiante)' : 'Spia Anomalia Accesa', 'warn');
         this._scheduleFaultRead(prima === null ? 15000 : 5000);
       } else {
-        if (prima !== null) this.log.info('Spia anomalia spenta: anomalie rientrate');
+        if (prima !== null) this._evento('Anomalie Rientrate');
         this.guasti = [];
         this.guastiLetti = null;
         this.faultDeferred = false;
@@ -616,8 +844,8 @@ class AlarmAccessory {
     }
   }
 
-  _scheduleFaultRead(ms) {
-    if (!this.readFaults) return;
+  _scheduleFaultRead(ms, forzata = false) {
+    if (!this.readFaults && !forzata) return;
     if (this.faultTimer) clearTimeout(this.faultTimer);
     this.faultTimer = setTimeout(() => {
       this._readFaults().catch((e) => {   // nessun errore non gestito: si registra e si riprova
@@ -629,22 +857,26 @@ class AlarmAccessory {
 
   async _readFaults() {
     this.faultTimer = null;
-    if (!this.anomalia || !this.panel.connected) return;
+    const manuale = this.faultManual;
+    this.faultManual = false;
+    if ((!this.anomalia && !manuale) || !this.panel.connected) return;
     // non durante un comando da Casa
     if (this.cmdTimer || this.panel.queue.length) {
-      this._scheduleFaultRead(60000);
+      this.faultManual = manuale;
+      this._scheduleFaultRead(60000, manuale);
       return;
     }
     // il codice + # si digita solo a impianto disinserito: se e' inserito la lettura
     // riparte al disinserimento (vedi _onUpdate); il sensore Anomalia funziona comunque
-    if (this.current !== 3) {
-      if (!this.faultDeferred) this.log.info('Spia anomalia accesa con impianto inserito: dettaglio letto al disinserimento');
+    const inserito = this.current === 0 || this.current === 1 || this.current === 2;
+    if (this.current !== 3 && !(inserito && this.readFaultsWhenArmed)) {
+      if (!this.faultDeferred) this.log.info('Lettura anomalie rimandata al disinserimento (impianto inserito)');
       this.faultDeferred = true;
       return;
     }
     const code = this._readCode();
     if (!code) return;
-    const r = await this.panel.readAnomalies(code);
+    const r = await this.panel.readAnomalies(code, this.readFaultsWhenArmed);
     if (!r.ok && r.rimanda) {
       // stato cambiato nel frattempo: se e' ancora disinserito si riprova, altrimenti al disinserimento
       if (this.current === 3) this._scheduleFaultRead(2 * 60000);
@@ -655,9 +887,13 @@ class AlarmAccessory {
       this.faultRetries = 0;
       this.guasti = r.voci;
       this.guastiLetti = new Date().toISOString();
+      if (this.anomalieTrovate !== (r.voci.length > 0)) {
+        this.anomalieTrovate = r.voci.length > 0;
+        this.svcTrovate.updateCharacteristic(this.C.ContactSensorState, this.anomalieTrovate ? 1 : 0);
+      }
       this._saveStatus();
-      this.log.warn(`Anomalie allarme: ${r.voci.length ? r.voci.join(' | ') : 'nessuna nei menu 01/02 (forse telefonica)'}`);
-      this._scheduleFaultRead(this.faultRecheckMs);
+      this._evento(`Anomalie: ${r.voci.length ? r.voci.join(' | ') : 'Nessuna nei Menu 01/02'}`, r.voci.length ? 'warn' : 'info');
+      if (this.anomalia) this._scheduleFaultRead(this.faultRecheckMs);
     } else {
       this.faultRetries += 1;
       this.log.info(`Lettura anomalie non riuscita (${r.motivo}): riprovo tra ${this.faultRetries < 5 ? 2 : 30} minuti`);
@@ -676,6 +912,7 @@ class AlarmAccessory {
 
   _onUpdate(p) {
     this._onLeds(p);
+    this._onAllarme(p);
     const line = `${p.line1.trim()} | ${p.line2.trim()}`;
     if (this.logDisplay && line + p.leds !== this.lastLine) {
       this.log.info(`Display: ${line} | LED ${p.leds}`);
@@ -704,8 +941,8 @@ class AlarmAccessory {
     }
     if (cur === this.current) return;
 
-    const NOMI = ['inserito parziale (A casa)', 'inserito totale (Fuori casa)', 'inserito parziale (Notte)', 'disinserito', 'ALLARME IN CORSO'];
-    this.log.info(`Stato centrale: ${NOMI[cur]} - display: ${line} | LED ${p.leds}`);
+    this.log.debug(`Display: ${line} | LED ${p.leds}`);
+    if (cur !== 4) this._evento(STATI_TESTO[cur]);   // "Sta suonando" lo registra _onAllarme con le zone
     this.current = cur;
     this.svc.updateCharacteristic(this.C.SecuritySystemCurrentState, cur);
     if (cur !== 4) this._setTargetFromCurrent();
@@ -713,7 +950,72 @@ class AlarmAccessory {
       this.faultDeferred = false;
       this._scheduleFaultRead(15000);
     }
+    if (cur === 3 && this.zonePending) this._scheduleZoneRead(20000);
     this._saveStatus();
+  }
+
+  /**
+   * Sirene, telefonata, memoria di allarme e partizioni in allarme (prova del 02/12/2026):
+   *   allarme in corso  -> riga 1 "ALLARME ZONE", riga 2 con A sulle partizioni in allarme
+   *   dopo codice + OFF -> disinserito, spie delle partizioni in lampeggio lento (memoria)
+   *   riga 1 a riposo   -> "O2/12/26 T 19:49": T = telefonata in corso (ipotesi), S = sirene (ipotesi)
+   *   codice + OFF + OFF (anche il disinserimento da Casa) cancella la memoria
+   */
+  _onAllarme(p) {
+    const C = this.C.ContactSensorState;
+    if (p.state === 'triggered') {
+      const nuove = [];
+      for (let i = 0; i < 8; i++) {
+        if (p.line2.charAt(i * 2) === 'A' && !this.zoneAllarme.has(i)) {
+          this.zoneAllarme.add(i);
+          nuove.push(i);
+          this.svcZone[i].updateCharacteristic(C, 1);
+        }
+      }
+      const iniziato = !this.suona;
+      if (iniziato) {
+        this.suona = true;
+        this.svcSuona.updateCharacteristic(C, 1);
+        this.zonePending = this.readAlarmZones;
+        this.zoneSensori = [];
+      }
+      if (!this.memoria) {
+        this.memoria = true;
+        this.svcMemoria.updateCharacteristic(C, 1);
+      }
+      if (iniziato || nuove.length) {
+        const zone = [...this.zoneAllarme].sort().map((i) => this.nomiZone[i]);
+        this._evento(`Sta suonando${zone.length ? ': ' + zone.join(', ') : ''}`, 'warn');
+      }
+      return;
+    }
+    if (p.state !== null && this.suona) {
+      this.suona = false;
+      this.svcSuona.updateCharacteristic(C, 0);
+      this._evento('Sirene ferme', 'warn');
+    }
+    if (!p.idle) return;
+    const tel = p.segnale === 'T';
+    if (tel !== this.telefonata) {
+      this.telefonata = tel;
+      this.svcTelefonata.updateCharacteristic(C, tel ? 1 : 0);
+      this._evento(tel ? 'Telefonata in corso' : 'Telefonata terminata', tel ? 'warn' : 'info');
+    }
+    // memoria: a impianto disinserito ogni spia di partizione accesa e' un lampeggio lento
+    if (p.state === 'disarmed') {
+      const mem = p.ledPartizioni.some((b) => b !== LED_OFF);
+      if (mem !== this.memoria) {
+        this.memoria = mem;
+        this.svcMemoria.updateCharacteristic(C, mem ? 1 : 0);
+        if (mem) {
+          this._evento('Allarme avvenuto (memoria sulla tastiera)', 'warn');
+        } else {
+          for (const i of this.zoneAllarme) this.svcZone[i].updateCharacteristic(C, 0);
+          this.zoneAllarme.clear();
+          this._evento('Memoria allarme cancellata');
+        }
+      }
+    }
   }
 
   _setTargetFromCurrent() {
@@ -778,7 +1080,7 @@ class AlarmAccessory {
       if (cur === 3 && !armPending) return;
       const code = this._readCode();
       if (!code) throw this._fail();
-      this.log.info('Comando da Casa: disinserimento');
+      this._evento('Comando da Casa: Disinserimento');
       this.panel.clearQueue();
       this.panel.disarm(code);
     } else if (armPending) {
@@ -810,7 +1112,7 @@ class AlarmAccessory {
       const code = this._readCode();
       if (!code) throw this._fail();
       this.night = v === 2;
-      this.log.info(`Comando da Casa: inserimento ${partial ? 'parziale (codice, P1, invio)' : 'totale (codice, TOTAL, invio)'}`);
+      this._evento(`Comando da Casa: ${partial ? 'Inserimento Parziale' : 'Inserimento Totale'}`);
       if (partial) this.panel.armPartial(code);
       else this.panel.armTotal(code);
     }
