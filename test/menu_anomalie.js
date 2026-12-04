@@ -1,6 +1,6 @@
 'use strict';
 // Finta centrale con spie e menu anomalie, per provare la parte "guasti" del plugin.
-// Uso: node test/menu_anomalie.js  (circa 35 s)
+// Uso: node test/menu_anomalie.js  (circa 60 s)
 const net = require('net'); const fs = require('fs'); const os = require('os'); const path = require('path');
 const plugin = require('../index.js');
 const { FRAME, CHARS } = plugin;
@@ -76,5 +76,8 @@ srv.listen(0, '127.0.0.1', async () => {
   await wait(30000);   // lettura automatica dopo 15 s
   console.log('schermo finale:', screen, '| tasti:', typed.filter((t) => t !== 'IDLE').join(','));
   anomalia = 0x47; await wait(500); console.log('anomalia rientrata: sensore', svcs.anomalia.ch.Contact.get(), 'fault', svcs.sec.ch.Fault.get());
+  const prima = typed.filter((t) => t === 'MENU_PRG').length;
+  await wait(35000);   // a spia spenta il plugin rilegge dopo 15 s: le zone isolate restano, "Anomalie trovate" resta aperto
+  console.log('riletto a spia spenta:', typed.filter((t) => t === 'MENU_PRG').length > prima, '| anomalie trovate', svcs.trovate.ch.Contact.get(), '| schermo', screen);
   p.alarm.panel.stop(); console.log('--- registro'); console.log(logs.join('\n')); console.log('codice nel registro?', logs.some((l) => l.includes('1234'))); process.exit(0);
 });

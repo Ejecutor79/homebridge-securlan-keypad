@@ -1,7 +1,7 @@
 {
   "name": "homebridge-securlan",
   "displayName": "SecurLAN",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "SecurLAN (Evoforce) alarm panel in Apple Home through the TCP keypad interface (port 2101) used by Secur-Keypad LE",
   "author": "Ejecutor79",
   "homepage": "https://github.com/Ejecutor79/homebridge-securlan-keypad#readme",

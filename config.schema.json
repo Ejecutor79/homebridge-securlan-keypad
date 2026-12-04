@@ -43,12 +43,15 @@
         "title": "Intervallo di interrogazione (secondi) - Poll interval (seconds)",
         "type": "number",
         "default": 0.3,
-        "minimum": 0.1
+        "minimum": 0.1,
+        "maximum": 10
       },
       "commandTimeoutSeconds": {
         "title": "Attesa conferma comando (secondi) - Command confirmation timeout (seconds)",
         "type": "integer",
-        "default": 90
+        "default": 90,
+        "minimum": 10,
+        "maximum": 600
       },
       "logDisplay": {
         "title": "Scrivi nel registro ogni cambio del display - Log every display change",
@@ -61,10 +64,12 @@
         "default": true
       },
       "faultRecheckHours": {
-        "title": "Rileggi le anomalie ogni (ore), finché la spia resta accesa - Re-read faults every (hours) while the light stays on",
+        "title": "Controlla le anomalie ogni (ore), anche a spia spenta - Check faults every (hours), also with the light off",
         "type": "integer",
         "default": 6,
-        "minimum": 1
+        "minimum": 1,
+        "maximum": 168,
+        "description": "Solo a impianto disinserito; aggiorna il sensore Anomalie trovate. Nel registro solo se il risultato cambia. - Only while disarmed; updates the Anomalie trovate sensor. Logged only when the result changes."
       },
       "readFaultsWhenArmed": {
         "title": "Leggi le anomalie anche a impianto inserito - Read faults also while armed",
@@ -73,14 +78,25 @@
         "default": false
       },
       "faultButton": {
-        "title": "Pulsante \"Controlla anomalie\" in Casa - \"Check faults\" button in Home",
+        "title": "Pulsante \"Controllo anomalie\" in Casa - \"Check faults\" button in Home",
         "type": "boolean",
         "default": true
       },
       "nameFaultButton": {
         "title": "Nome del pulsante - Button name",
         "type": "string",
-        "default": "Controlla anomalie"
+        "default": "Controllo anomalie"
+      },
+      "resetButton": {
+        "title": "Pulsante \"Reset allarme\" in Casa - \"Reset alarm\" button in Home",
+        "description": "Cancella la memoria di allarme e ferma la telefonata, come codice + OFF + OFF sulla tastiera. Solo a impianto disinserito. - Clears the alarm memory and stops the phone dialer, like code + OFF + OFF on the keypad. Only while disarmed.",
+        "type": "boolean",
+        "default": true
+      },
+      "nameResetButton": {
+        "title": "Nome del pulsante di reset - Reset button name",
+        "type": "string",
+        "default": "Reset allarme"
       },
       "nameAnomalieTrovate": {
         "title": "Nome del sensore anomalie trovate - Faults found sensor name",
