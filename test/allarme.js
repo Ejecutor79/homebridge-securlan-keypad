@@ -28,7 +28,7 @@ const typed = [];
 const ZONE = [['<ZF-001>      →A', 'Porta Ingresso'], ['<R007> WE1-07 →A', 'Fin Cucina Dx'], ['<R017> WE2-01 →A', 'IR Cucina']];
 const EVENTI = [['O01> 02/12 19:49', 'COMANDO   CU.001'], ['O02> 02/12 19:48', 'OFF:   123----- '], ['O03> 02/12 19:48', 'ALLARME   ZR.007'],
   ['O04> 02/12 19:48', 'ALLARME   ZR.017'], ['O05> 02/12 19:47', 'ON:    123----- '], ['O06> 02/12 19:34', 'OFF:   1-3----- ']];
-let menu = null, voce = 1, idx = 0;
+let menu = null, voce = 1, idx = 0, stopChiamata = false, ultimoOff = 0;
 function schermoMenu() {
   if (menu === 'voci') return [`<${String(voce).padStart(2, '0')}>`, ['', 'ANOMALIE ZONE', 'ANOMALIE SISTEMA', 'GESTIONE ZONE', 'MEMORIA EVENTI'][voce] || 'ALTRO'];
   if (menu === 'zone') return ZONE[idx];
@@ -37,7 +37,7 @@ function schermoMenu() {
 }
 function reply() {
   const [a0, b0, l1, l2] = FASI[fase];
-  const [a, b] = menu ? schermoMenu() : [a0, b0];
+  const [a, b] = menu ? schermoMenu() : stopChiamata ? ['< COMUNICATORE >', 'STOP CHIAMATA ? '] : [a0, b0];
   const f = Buffer.from([0x01, 0x84, 0x57, 0x47, 0x47, ...enc(a), ...enc(b), 0x47, 0x47, 0x47, 0x51, 0x47, l1, l2, 0x47, 0x47, 0x47, 0x47, 0x2e, 0x02]);
   const out = [f[0]];
   for (let i = 1; i < f.length - 1; i++) { if (f[i] <= 3) out.push(0x03, f[i] ^ 0x80); else out.push(f[i]); }
@@ -66,9 +66,16 @@ function key(k) {
     return;
   }
   const ultimi = typed.slice(-5).join(',');
-  // codice + OFF durante l'allarme: tacita e disinserisce; OFF ancora: cancella la memoria
+  const ora = Date.now();
+  const distanza = ora - (k === 'OFF' ? ultimoOff : 0);
+  if (k === 'OFF') ultimoOff = ora;
+  // come la centrale vera (03/12/2026): codice + OFF durante l'allarme tacita e disinserisce (resta la
+  // memoria); il secondo OFF cancella la memoria solo se arriva dopo un paio di secondi.
+  // Con la T: codice + OFF -> "STOP CHIAMATA ?", OFF conferma.
   if (k === 'OFF' && ultimi === '1,2,3,4,OFF' && fase.startsWith('allarme')) fase = 'memoria';
-  else if (k === 'OFF' && typed.slice(-6).join(',') === '1,2,3,4,OFF,OFF' && fase === 'memoria') fase = 'pulito';
+  else if (k === 'OFF' && ultimi === '1,2,3,4,OFF' && fase === 'telefono') stopChiamata = true;
+  else if (k === 'OFF' && stopChiamata) { stopChiamata = false; fase = 'memoria'; }
+  else if (k === 'OFF' && typed.slice(-6).join(',') === '1,2,3,4,OFF,OFF' && fase === 'memoria' && distanza > 1500) fase = 'pulito';
 }
 const srv = net.createServer((s) => {
   let buf = Buffer.alloc(0);
@@ -111,7 +118,13 @@ srv.listen(0, '127.0.0.1', async () => {
   atteso(menu === null && logs.some((l) => l.includes('Allarme da: IR Cucina, Fin Cucina Dx')), 'zone dalla memoria eventi');
   // secondo allarme, disinserito da Casa
   fase = 'allarme2'; await wait(600); foto('secondo allarme');
-  svcs.sec.ch.Tgt.set(3); await wait(3000); foto('disinserito da Casa'); atteso(svcs.sec.ch.Cur.get() === 3 && c('suona') === 0 && c('memoria') === 0, 'disinserito da Casa');
+  svcs.sec.ch.Tgt.set(3); await wait(9000); foto('disinserito da Casa'); atteso(svcs.sec.ch.Cur.get() === 3 && c('suona') === 0 && c('memoria') === 0, 'disinserito da Casa');
+  await wait(45000);   // lettura zone del secondo allarme
+  // terzo allarme, tacitato dalla tastiera con solo codice + OFF, poi telefonata: pulsante Reset allarme
+  fase = 'allarme1'; await wait(800); fase = 'telefono'; await wait(1500); foto('tacitato, telefonata (T)');
+  atteso(c('telefonata') === 1 && c('memoria') === 1, 'telefonata prima del reset');
+  svcs.reset.ch.On.set(true); await wait(16000); foto('dopo Reset allarme');
+  atteso(c('telefonata') === 0 && c('memoria') === 0 && c('zona2') === 0 && menu === null, 'reset allarme');
   console.log('tasti:', typed.join(','));
   const st = JSON.parse(fs.readFileSync(path.join(tmp, 'securlan-stato.json'), 'utf8'));
   console.log('--- file di stato: statoTesto =', st.statoTesto, '| evento =', st.evento, '| memoria =', st.memoria);

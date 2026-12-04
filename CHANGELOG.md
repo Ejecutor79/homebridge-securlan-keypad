@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 — 2026-12-04
+- Limits on every configurable time, in the settings schema and in the code (out-of-range values are clamped): `faultRecheckHours` 1–168, `pollSeconds` 0.1–10, `commandTimeoutSeconds` 10–600. Node timers longer than about 24.8 days fire immediately, so a very large `faultRecheckHours` could have turned into a tight loop (suggested by the Homebridge reviewer).
+- **Periodic fault check also with the anomaly light off**: every `faultRecheckHours` (default 6, only while disarmed), at start-up (after 1 minute) and 15 s after the light turns off. *Anomalie trovate* now closes by itself when the faults are gone (before, it changed only with a reading, and with the light off there was none). A periodic check goes to the log and the register only when the result changes.
+- **Disarm from Home during an alarm now clears the alarm memory and stops the phone dialer** (tested on 2026-12-03: the second OFF was sent 0.5 s after the first and the panel ignored it, so *Allarme avvenuto*, the *Zona* sensor and the call stayed on). The second OFF now comes after 2 s, and afterwards the plugin checks the display and lights and repeats code + OFF + OFF while memory or call remain (max 3 times; `STOP CHIAMATA ?` is confirmed).
+- New **Reset allarme** button (separate accessory, option `resetButton`, name `nameResetButton`): clears memory and call on demand while disarmed.
+- Alarm memory is now recognised only from slowly blinking partition lights (`7b`, `5b`, `9a`); other values of those lights no longer open *Allarme avvenuto* (on 2026-12-03 it opened and closed within 4 s several times while disarmed, with no alarm).
+- Short disconnections of the TCP module (about once an hour, reconnecting in ~20 s) are no longer written to the log and the activity register; only those lasting more than a minute are.
+- The fault button is now named **Controllo anomalie** by default (was *Controlla anomalie*). The Italian Home app makes the status word agree with the accessory name, and with a name starting with a verb it showed "Spegnuto" instead of "Spento". Existing installations keep the name already set in Home; rename it there if needed. README note on Home status words updated.
+
 ## 1.2.0 — 2026-12-02
 - **Alarm sensors** (from a real alarm recorded on 2026-12-02): *Sta suonando* (open while the display shows ALLARME), *Telefonata in corso* (open while the idle display shows `T` between date and time), *Allarme avvenuto* (alarm memory: opens with the alarm, stays open while the partition lights blink slowly after disarming, closes when the memory is cleared with code + OFF + OFF or a disarm from Home).
 - **8 partition sensors** *Zona 1*…*Zona 8* (renamable in the settings): the ones whose partition shows `A` during the alarm open, so the Home notification tells which partition triggered. They close with the alarm memory.
